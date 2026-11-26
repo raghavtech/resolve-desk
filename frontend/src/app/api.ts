@@ -507,6 +507,102 @@ export interface SuggestStats {
   evalMillis?: number;
 }
 
+// ---- Evaluation harness ------------------------------------------------------------------------------------
+
+export type MetricMap = Record<string, number | null>;
+
+export interface EvalVariant {
+  id: string;
+  label: string;
+  stage: string | null;
+  skipped: boolean;
+  note: string | null;
+  metrics: MetricMap;
+  delta: MetricMap;
+  millis: number;
+}
+
+export interface EvalRanked { number: string; grade: number; outdated: boolean; score: number; relevance: number }
+
+export interface EvalAnswer {
+  text: string;
+  cited: string[];
+  unknownCitations: string[];
+  stepsFound: string[];
+  stepsMissing: string[];
+  forbiddenFound: string[];
+  abstained: boolean;
+  judgeScore: number | null;
+  judgeReason: string | null;
+  millis: number;
+}
+
+export interface EvalCase {
+  id: string;
+  shortDescription: string;
+  incidents: EvalRanked[];
+  articles: EvalRanked[];
+  covered: boolean;
+  documented: boolean;
+  context: string[];
+  metrics: MetricMap;
+  answer: EvalAnswer | null;
+  warnings: string[];
+}
+
+export interface EvalSetup {
+  cases: number;
+  goldenSetVersion: number;
+  kIncidents: number;
+  kArticles: number;
+  answers: boolean;
+  judge: boolean;
+  answerModel: string;
+  judgeModel: string | null;
+  rewriteModel: string;
+  embeddingModel: string;
+  reranker: string;
+  rerankerAvailable: boolean;
+  stages: Record<string, string>;
+}
+
+export interface EvalReport {
+  id: string;
+  startedAt: string;
+  totalMillis: number;
+  setup: EvalSetup;
+  glossary: Record<string, string>;
+  baseline: EvalVariant;
+  ablations: EvalVariant[];
+  cases: EvalCase[];
+  warnings: string[];
+}
+
+export interface EvalStatus {
+  running: boolean;
+  phase: string | null;
+  done: number;
+  total: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+  reportId: string | null;
+}
+
+export interface EvalRequest {
+  ablations?: boolean;
+  answers?: boolean;
+  judge?: boolean;
+  answerAblations?: boolean;
+  judgeModel?: string;
+  caseIds?: string[];
+}
+
+/** Metrics where a smaller number is better, so a drop is an improvement. */
+export function lowerIsBetter(metric: string): boolean {
+  return ['stale@', 'unusableLeak', 'context.outdated', 'context.chars', 'citesOutdated', 'answer.forbidden'].some((m) => metric.includes(m));
+}
+
 export function errorMessage(e: unknown): string {
   if (e instanceof HttpErrorResponse) {
     return e.error?.error ?? (e.status === 0 ? 'The ResolveDesk server is not responding.' : e.message);
@@ -639,6 +735,21 @@ export class Api {
   }
   dashboard(days = 14) {
     return firstValueFrom(this.http.get<Dashboard>(`/api/dashboard?days=${days}`));
+  }
+  evalStatus() {
+    return firstValueFrom(this.http.get<{ status: EvalStatus; reports: string[] }>('/api/eval'));
+  }
+  startEval(req: EvalRequest) {
+    return firstValueFrom(this.http.post<EvalStatus>('/api/eval', req));
+  }
+  cancelEval() {
+    return firstValueFrom(this.http.delete<EvalStatus>('/api/eval'));
+  }
+  evalReport(id: string) {
+    return firstValueFrom(this.http.get<EvalReport>(`/api/eval/reports/${encodeURIComponent(id)}`));
+  }
+  goldenSet() {
+    return firstValueFrom(this.http.get<{ version: number; cases: { id: string; ticket: { shortDescription: string } }[] }>('/api/eval/golden-set'));
   }
   org() {
     return firstValueFrom(this.http.get<OrgView>('/api/org'));

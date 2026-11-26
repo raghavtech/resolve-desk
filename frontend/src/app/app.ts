@@ -22,6 +22,7 @@ import { Api, AuthStore, StatusStore } from './api';
           @if (auth.admin()) {
             <a routerLink="/search" routerLinkActive="active">Docs search</a>
             <a routerLink="/library" routerLinkActive="active">Library</a>
+            <a routerLink="/eval" routerLinkActive="active">Evaluation</a>
             <a routerLink="/settings" routerLinkActive="active">Settings</a>
           }
         </nav>

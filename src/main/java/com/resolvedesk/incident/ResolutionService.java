@@ -24,7 +24,8 @@ import java.util.regex.Pattern;
 public class ResolutionService {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(articles|incidents|ticket)}");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
-    private static final String NO_MATCH = "No knowledge article or similar resolved incident was found. This ticket needs an agent.";
+    /** What the model is told to reply when nothing matches, and what is sent when nothing was retrieved. */
+    public static final String NO_MATCH = "No knowledge article or similar resolved incident was found. This ticket needs an agent.";
 
     private final SettingsService settings;
     private final IncidentSearchService search;
@@ -130,9 +131,13 @@ public class ResolutionService {
 
     /** Emits "sources", then "token" events, then "done". */
     public void resolve(IncidentQuery q, BiConsumer<String, Object> emit, BooleanSupplier cancelled) {
+        generate(prepare(q), emit, cancelled);
+    }
+
+    /** Streams an answer from context that was already prepared, so a caller that inspects it doesn't search twice. */
+    public void generate(Prepared p, BiConsumer<String, Object> emit, BooleanSupplier cancelled) {
         AppSettings cfg = settings.get();
         AppSettings.Incidents ic = cfg.incidents;
-        Prepared p = prepare(q);
         emit.accept("sources", p.result());
         if (p.empty()) {
             emit.accept("token", Map.of("t", NO_MATCH));

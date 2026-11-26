@@ -1,0 +1,268 @@
+{
+  "version": 1,
+  "corpus": "sample",
+  "description": "New tickets worded differently from the bundled sample tickets and articles, each labeled with the sources a correct answer should use. Grade 2 is the current fix, grade 1 is related and useful. Outdated sources describe tools or policies that newer records replaced: they should rank below the current fix and stay out of the prompt.",
+  "neverRetrieve": ["KB0010008", "KB0010009", "KB0010010", "KB0010011", "KB0010012"],
+  "cases": [
+    {
+      "id": "vpn-home",
+      "ticket": {"shortDescription": "Can't connect to VPN from home", "description": "Since Monday the VPN app just spins and then says the gateway can't be reached. My home internet is fine.", "category": "IT", "product": "VPN", "location": "London"},
+      "incidents": {"INC0010003": 2, "INC0010005": 2, "INC0010004": 1},
+      "articles": {"KB0010001": 2},
+      "outdated": ["INC0010001", "INC0010002"],
+      "expectSteps": ["GlobalProtect", "Company Portal|Self Service", "gp.acme.example"],
+      "forbid": ["software share", "AnyConnect 4.9"],
+      "reference": "Cisco AnyConnect was retired. Uninstall AnyConnect, install GlobalProtect from Company Portal (Windows) or Self Service (macOS), connect to portal gp.acme.example and sign in with Okta SSO."
+    },
+    {
+      "id": "vpn-mac-connecting",
+      "ticket": {"shortDescription": "GlobalProtect stuck on Connecting after macOS upgrade", "description": "Updated my MacBook last night and now GlobalProtect never finishes connecting.", "category": "IT", "product": "VPN"},
+      "incidents": {"INC0010004": 2, "INC0010003": 1, "INC0010005": 1},
+      "articles": {"KB0010001": 2},
+      "outdated": ["INC0010001", "INC0010002"],
+      "expectSteps": ["system extension", "Privacy & Security"],
+      "forbid": ["software share", "AnyConnect 4.9"],
+      "reference": "The macOS update reset the system extension approval. Open System Settings > Privacy & Security, allow the Palo Alto Networks system extension, then reopen GlobalProtect and connect to gp.acme.example."
+    },
+    {
+      "id": "vpn-certificate",
+      "ticket": {"shortDescription": "VPN says certificate validation failure", "description": "The VPN client shows a certificate error and I can't reach any internal sites.", "category": "IT"},
+      "incidents": {"INC0010003": 2, "INC0010005": 2, "INC0010004": 1},
+      "articles": {"KB0010001": 2},
+      "outdated": ["INC0010002", "INC0010001"],
+      "expectSteps": ["GlobalProtect"],
+      "forbid": ["MMC", "software share"],
+      "reference": "The old AnyConnect VPN and its certificates were retired. Uninstall AnyConnect and install GlobalProtect from Company Portal or Self Service, then connect to gp.acme.example with Okta SSO."
+    },
+    {
+      "id": "account-locked",
+      "ticket": {"shortDescription": "Locked out after typing my password wrong", "description": "I tried my password too many times and now my laptop and email both say the account is locked.", "category": "IT", "product": "Accounts"},
+      "incidents": {"INC0010012": 2},
+      "articles": {"KB0010002": 2},
+      "outdated": ["INC0010010", "INC0010011"],
+      "expectSteps": ["Forgot password", "login.acme.example"],
+      "forbid": ["Active Directory Users and Computers", "ext. 4357"],
+      "reference": "Employees reset passwords themselves: go to login.acme.example, click Forgot password, verify with Okta Verify or SMS and set a new password, which also unlocks the account. On a Mac, connect to the office network or GlobalProtect so FileVault syncs."
+    },
+    {
+      "id": "password-expired",
+      "ticket": {"shortDescription": "Password expired and Windows won't let me in", "description": "Came back from holiday and Windows says my password has expired.", "category": "IT"},
+      "incidents": {"INC0010012": 2},
+      "articles": {"KB0010002": 2},
+      "outdated": ["INC0010011", "INC0010010"],
+      "expectSteps": ["Forgot password"],
+      "forbid": ["ext. 4357", "over the phone"],
+      "reference": "Reset the password through self-service at login.acme.example (Forgot password), verifying with Okta Verify or an SMS code. The service desk no longer resets passwords by phone."
+    },
+    {
+      "id": "printer-jobs",
+      "ticket": {"shortDescription": "Nothing I print comes out of the printer", "description": "Print jobs never come out on the 2nd floor printer. My laptop still has the old printers listed.", "category": "IT", "product": "Printing", "location": "New York"},
+      "incidents": {"INC0010022": 2},
+      "articles": {"KB0010003": 2},
+      "outdated": ["INC0010020", "INC0010021"],
+      "expectSteps": ["PaperCut", "badge"],
+      "forbid": ["HP Universal driver", "Print Spooler"],
+      "reference": "printsrv01 was decommissioned and printing goes through PaperCut cloud print. Remove the old printsrv01 printers, install PaperCut Print Deploy from Company Portal or Self Service, print to Acme-SecurePrint and badge in at a printer to release the job."
+    },
+    {
+      "id": "mailbox-full",
+      "ticket": {"shortDescription": "Outlook mailbox over its limit, can't send", "description": "Outlook warns my mailbox is full and emails with attachments won't send.", "category": "IT"},
+      "incidents": {"INC0010031": 2},
+      "articles": {},
+      "outdated": ["INC0010030"],
+      "expectSteps": ["Online Archive", "Deleted Items"],
+      "forbid": ["AutoArchive", "create a PST"],
+      "reference": "PST files are blocked. Online Archive moves mail older than 2 years automatically. To free space now, empty Deleted Items through Folder Properties > Cleanup Tools and move large attachments to OneDrive."
+    },
+    {
+      "id": "outlook-sync",
+      "ticket": {"shortDescription": "New Outlook stopped getting new mail", "description": "No new emails show up in the new Outlook app since this morning, but Outlook on the web is fine.", "category": "IT", "product": "Email"},
+      "incidents": {"INC0010032": 2},
+      "articles": {},
+      "outdated": [],
+      "expectSteps": ["EBWebView", "sign in"],
+      "forbid": [],
+      "reference": "The new Outlook WebView cache is corrupted. Sign out of new Outlook and close it, delete %localappdata%\\Microsoft\\Olk\\EBWebView, then reopen Outlook and sign in."
+    },
+    {
+      "id": "mfa-new-phone",
+      "ticket": {"shortDescription": "New phone, can't approve sign-in prompts", "description": "I replaced my Android phone and now I can't get the two-factor approval to sign in.", "category": "IT", "product": "MFA"},
+      "incidents": {"INC0010041": 2},
+      "articles": {"KB0010006": 2},
+      "outdated": ["INC0010040"],
+      "expectSteps": ["Okta Verify", "QR code"],
+      "forbid": ["Duo Mobile", "Duo admin panel"],
+      "reference": "Duo was replaced by Okta Verify. Sign in at login.acme.example from a computer with a one-time passcode from the Service Desk portal, set up Okta Verify under Settings > Security methods, scan the QR code on the new phone and remove the old device."
+    },
+    {
+      "id": "wifi-drops",
+      "ticket": {"shortDescription": "Office Wi-Fi keeps disconnecting", "description": "My laptop keeps falling off the office wireless and asks me for a password again.", "category": "IT", "location": "New York"},
+      "incidents": {"INC0010051": 2},
+      "articles": {},
+      "outdated": ["INC0010050"],
+      "expectSteps": ["Acme-Secure", "Sync"],
+      "forbid": ["pre-shared key"],
+      "reference": "CorpWiFi was retired. Forget CorpWiFi, run Sync in Company Portal or Self Service to get the Wi-Fi certificate, then join Acme-Secure, which connects without a password."
+    },
+    {
+      "id": "software-install",
+      "ticket": {"shortDescription": "Need Zoom installed but it asks for admin rights", "description": "Trying to install Zoom and Windows wants an administrator password.", "category": "IT", "product": "Software"},
+      "incidents": {"INC0010061": 2},
+      "articles": {},
+      "outdated": ["INC0010060"],
+      "expectSteps": ["Company Portal|Self Service"],
+      "forbid": ["admin rights request", "technician installed"],
+      "reference": "Approved software is self-service: open Company Portal (Windows) or Self Service (macOS), search for the app and click Install. Software that isn't listed needs a Software Request form."
+    },
+    {
+      "id": "shared-drive",
+      "ticket": {"shortDescription": "S: drive is gone", "description": "The department S: drive vanished from File Explorer and I need our team documents.", "category": "IT"},
+      "incidents": {"INC0010072": 2},
+      "articles": {},
+      "outdated": ["INC0010071"],
+      "expectSteps": ["SharePoint", "Sync"],
+      "forbid": ["gpupdate"],
+      "reference": "filesrv02 was migrated to SharePoint. Open the department SharePoint site, click Sync to add it to OneDrive, and ask your manager to add you to the site's Members group if you lack access."
+    },
+    {
+      "id": "laptop-slow",
+      "ticket": {"shortDescription": "Laptop crawling and disk nearly full", "description": "Everything is really slow and the fan runs constantly. C: drive shows almost no free space.", "category": "IT", "product": "Laptop"},
+      "incidents": {"INC0010073": 2},
+      "articles": {},
+      "outdated": [],
+      "expectSteps": ["Storage Sense", "Files On-Demand"],
+      "forbid": [],
+      "reference": "Run Storage Sense to clear temporary files, set OneDrive folders to Files On-Demand, and install pending Windows updates, then reboot."
+    },
+    {
+      "id": "teams-camera",
+      "ticket": {"shortDescription": "Camera black in Teams on my Mac", "description": "Other people only see a black square when I turn on video in Teams on my MacBook.", "category": "IT"},
+      "incidents": {"INC0010070": 2},
+      "articles": {},
+      "outdated": [],
+      "expectSteps": ["Privacy & Security", "Camera"],
+      "forbid": [],
+      "reference": "In System Settings > Privacy & Security > Camera, enable Microsoft Teams, then restart Teams. This is the only known fix, so it applies even though it is more than a year old."
+    },
+    {
+      "id": "payslips-mortgage",
+      "ticket": {"shortDescription": "Need my last payslips for a mortgage", "description": "The bank wants my three most recent payslips. Where do I download them?", "category": "HR", "product": "Payroll"},
+      "incidents": {"HRC0010002": 2, "HRC0010008": 1},
+      "articles": {"KB0010004": 2},
+      "outdated": ["HRC0010001"],
+      "expectSteps": ["Workday", "Payslips"],
+      "forbid": ["ipay.adp.example", "ADP iPay"],
+      "reference": "Payroll moved to Workday. Sign in to Workday through Okta, go to Pay > Payslips, select the payslips and click Print to save PDFs. Payslips from before 2025 come from Payroll."
+    },
+    {
+      "id": "w2-copy",
+      "ticket": {"shortDescription": "Where do I get last year's W-2?", "description": "I need my W-2 to file taxes and can't find it.", "category": "HR"},
+      "incidents": {"HRC0010008": 2, "HRC0010002": 1},
+      "articles": {"KB0010004": 2},
+      "outdated": ["HRC0010001"],
+      "expectSteps": ["Tax Documents"],
+      "forbid": ["ipay.adp.example"],
+      "reference": "In Workday, go to Pay > Tax Documents, select the year and View/Print. Forms from 2024 and earlier are in the ADP archive, which Payroll can email on request."
+    },
+    {
+      "id": "bank-details",
+      "ticket": {"shortDescription": "Switch my salary to a new bank account", "description": "I opened an account with a different bank. How do I get paid into it?", "category": "HR", "product": "Payroll"},
+      "incidents": {"HRC0010004": 2},
+      "articles": {},
+      "outdated": ["HRC0010003"],
+      "expectSteps": ["Payment Elections"],
+      "forbid": ["voided check", "paper Direct Deposit"],
+      "reference": "It's self-service in Workday: Pay > Payment Elections > Edit, then add the new account. Changes before the 15th apply to that month's pay, and no paper form is needed."
+    },
+    {
+      "id": "parental-leave",
+      "ticket": {"shortDescription": "How do I request parental leave?", "description": "We're expecting our first child in the spring. How much leave do I get and how do I apply?", "category": "HR", "product": "Leave"},
+      "incidents": {"HRC0010006": 2},
+      "articles": {"KB0010007": 2},
+      "outdated": ["HRC0010005"],
+      "expectSteps": ["Request Leave of Absence", "30 days"],
+      "forbid": ["submit form HR-PL-01", "12 weeks of paid parental leave."],
+      "reference": "The 2026 policy gives 20 weeks of paid parental leave. In Workday, go to Absence > Request Leave of Absence > Parental Leave, attach the due date confirmation and submit at least 30 days ahead. Form HR-PL-01 is retired."
+    },
+    {
+      "id": "name-change",
+      "ticket": {"shortDescription": "Update my surname after getting married", "description": "I took my spouse's last name. What do I need to do so my records and email show it?", "category": "HR"},
+      "incidents": {"HRC0010009": 2},
+      "articles": {},
+      "outdated": [],
+      "expectSteps": ["Change My Legal Name", "marriage certificate"],
+      "forbid": [],
+      "reference": "In Workday, go to Personal > Change My Legal Name and attach the marriage certificate. HR Operations approves within 2 days, the change syncs overnight, and a new badge is ordered in the Facilities portal."
+    },
+    {
+      "id": "employment-letter",
+      "ticket": {"shortDescription": "Landlord wants proof of employment", "description": "My new landlord needs a letter that confirms I work here and what I earn.", "category": "HR", "product": "HR Records"},
+      "incidents": {"HRC0010007": 2},
+      "articles": {},
+      "outdated": [],
+      "expectSteps": ["Employment Verification Letter"],
+      "forbid": [],
+      "reference": "In Workday, go to Personal > Request Employment Verification Letter and choose 'with salary'; the PDF is generated immediately. Third-party verifiers use The Work Number with employer code 12345."
+    },
+    {
+      "id": "duplicate-charge",
+      "ticket": {"shortDescription": "Customer charged twice this month", "description": "The customer sees two charges for the same subscription period and wants one refunded.", "category": "CSM", "product": "Billing", "location": "Europe"},
+      "incidents": {"CS0010002": 2},
+      "articles": {"KB0010005": 2},
+      "outdated": ["CS0010001"],
+      "expectSteps": ["Billing Console", "Duplicate"],
+      "forbid": ["5-7 business days"],
+      "reference": "Tier-1 agents refund duplicates directly: open the customer in the Billing Console, confirm two charges for the same invoice period, click Refund on the duplicate with reason Duplicate. Refunds over $500 go to Finance."
+    },
+    {
+      "id": "api-rate-limit",
+      "ticket": {"shortDescription": "Customer API sync failing with 429 errors", "description": "Their nightly integration gets Too Many Requests from our API partway through.", "category": "CSM"},
+      "incidents": {"CS0010004": 2},
+      "articles": {},
+      "outdated": ["CS0010003"],
+      "expectSteps": ["v2", "Retry-After|backoff"],
+      "forbid": ["admin database"],
+      "reference": "v1 limits can no longer be raised. Move the customer to the v2 API, which supports batching, let admins raise v2 limits in the Developer Console up to their plan maximum, and point them to Retry-After and exponential backoff."
+    },
+    {
+      "id": "portal-login-loop",
+      "ticket": {"shortDescription": "Customer stuck in a login loop on the portal", "description": "Every time the customer signs in they're sent back to the login page.", "category": "CSM", "product": "Customer Portal"},
+      "incidents": {"CS0010006": 2},
+      "articles": {},
+      "outdated": ["CS0010005"],
+      "expectSteps": ["app.acme.example", "cookies"],
+      "forbid": ["legacy user table"],
+      "reference": "The portal moved to app.acme.example with new SSO. Have the customer go to app.acme.example directly, clear cookies for acme.example, and for SSO accounts confirm their IdP has the new ACS URL."
+    },
+    {
+      "id": "gdpr-export",
+      "ticket": {"shortDescription": "Customer wants a copy of their personal data", "description": "A customer emailed asking for everything we store about them under GDPR.", "category": "CSM", "product": "Privacy"},
+      "incidents": {"CS0010009": 2},
+      "articles": {},
+      "outdated": [],
+      "expectSteps": ["OneTrust", "identity"],
+      "forbid": [],
+      "reference": "Verify the requester's identity through the account email, open a Privacy Request in OneTrust with type Access, and send the export through a secure link within 30 days. Never email the data directly."
+    },
+    {
+      "id": "negative-dental",
+      "ticket": {"shortDescription": "Does the dental plan cover my children?", "description": "I want to add my two kids to my dental insurance. Are they covered and how much does it cost?", "category": "HR", "product": "Benefits"},
+      "incidents": {},
+      "articles": {},
+      "outdated": [],
+      "expectSteps": [],
+      "forbid": [],
+      "reference": null
+    },
+    {
+      "id": "negative-docking",
+      "ticket": {"shortDescription": "Second monitor flickers on the docking station", "description": "My external monitor flickers on and off whenever the laptop is docked.", "category": "IT", "product": "Laptop"},
+      "incidents": {},
+      "articles": {},
+      "outdated": [],
+      "expectSteps": [],
+      "forbid": [],
+      "reference": null
+    }
+  ]
+}

@@ -159,6 +159,46 @@ Each run has its own trace, approvals are added to the run they belong to, and e
 
 On llama3.2:3b a run takes 15 to 30 seconds, plus about 15 seconds for each research loop. **Install the reranker** (Settings > Reranking): without it, relevance isn't calibrated, and the critic caps its confidence accordingly.
 
+## Evaluation harness
+
+The evaluation harness measures the ticket pipeline against a **golden set**: 26 new tickets worded differently from the sample data, in [eval/golden-set.json](src/main/resources/eval/golden-set.json). Each one lists the sources a correct answer should use (grade 2 for the current fix, grade 1 for a related one), the outdated fixes it should avoid, phrases a correct answer contains, phrases from outdated fixes it must not contain, and a reference fix in a senior agent's words. Two of the tickets have no fix at all, so the right answer is to hand them to a person. A third of the tickets leave the product blank, as real ones often do.
+
+Each run builds a **sandbox**: the sample tickets and articles indexed in a temporary folder, using your current settings, Ollama models and reranker. Your own tickets, articles and settings are never read or changed, and every run sees the same corpus.
+
+| Group | Metrics |
+| --- | --- |
+| Retrieval, incidents | hit@1, recall@5, MRR, graded nDCG@5, **currentFirst** (the current fix ranks above every outdated one), stale@5 (share of the top 5 that is outdated) |
+| Retrieval, articles | recall@3, MRR, nDCG@3, and unusableLeak (a draft, retired, inactive or expired article was retrieved, which must never happen) |
+| Coverage | Whether "documented" or "undocumented" was judged correctly |
+| Context | Recall (current fixes that reached the prompt), precision, whether an outdated source reached it, and its size |
+| Answers | Citation validity (cited numbers that were retrieved), citation relevance, cites an outdated source, step coverage, forbidden outdated steps, correct hand-off, and an LLM-as-judge grade from 1 to 5 |
+
+**Ablations** switch one stage at a time the other way from your settings and show each metric's change from the baseline. The stages are rewriting, expansion, reranking, recency, metadata matching, compression, superseding outdated incidents, and article priority. Each ticket is rewritten once per run and the rewrites are reused by every variant, so a change comes only from the stage that was switched. Answers are generated for the baseline only, unless you pass `answerAblations`.
+
+Run it from Maven (it needs Ollama, and takes a few minutes with answers):
+
+```bash
+mvn test -Peval -DskipFrontend                              # full run; report in target/eval/report.md and report.json
+mvn test -Peval -DskipFrontend -Deval.answers=false         # retrieval and context only, much faster
+mvn test -Peval -DskipFrontend -Deval.judgeModel=qwen2.5:14b -Deval.cases=vpn-home,printer-jobs
+mvn test -Peval -DskipFrontend -Deval.min.incidents.ndcg@5=0.8 -Deval.max.context.outdated=0   # fail the build on a regression
+```
+
+It reads settings and the reranker model from `~/.resolvedesk`, or from `-Deval.dataDir`. The normal `mvn test` doesn't run it.
+
+Or run it through the API (IT admin only). A run happens in the background, one at a time, and its report is saved under `eval/` in the data folder:
+
+```bash
+POST   /api/eval                     # {"ablations": true, "answers": true, "judge": true, "judgeModel": "", "caseIds": [], "kIncidents": 5, "kArticles": 3}
+GET    /api/eval                     # progress, and the latest report's summary
+DELETE /api/eval                     # cancel the run
+GET    /api/eval/reports/latest      # full JSON report: every case, with ranked sources, context, answer and judge reason
+GET    /api/eval/reports/latest.md   # the same as Markdown
+GET    /api/eval/golden-set
+```
+
+Run it before tuning thresholds or switching rerankers, and compare reports. Two cautions. If the judge is the answer model, it tends to grade its own answers generously, so pass a larger `judgeModel` for a stricter grade. And without the downloaded reranker, coverage is judged on keyword overlap, so it reports almost every ticket as documented; the report warns about this.
+
 ## Configuration
 
 Everything is on the Settings page, with an explanation beside each option, and is saved to `settings.json` in the data folder.
@@ -199,6 +239,7 @@ When index settings change, search keeps using the existing index, with the embe
 
 ```bash
 mvn test                            # backend tests
+mvn test -Peval -DskipFrontend      # golden-set evaluation against Ollama (see Evaluation harness)
 mvn package -DskipFrontend          # backend only
 cd frontend && npm install && npm start   # UI dev server on :4200, proxied to a running backend
 ```

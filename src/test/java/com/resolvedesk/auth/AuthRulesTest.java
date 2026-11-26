@@ -41,6 +41,8 @@ class AuthRulesTest {
         assertThat(AuthFilter.required("PUT", "/api/settings")).isEqualTo(Person.Role.ADMIN);
         assertThat(AuthFilter.required("POST", "/api/search")).isEqualTo(Person.Role.ADMIN);
         assertThat(AuthFilter.required("POST", "/api/ingest/start")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("POST", "/api/eval")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("GET", "/api/eval/reports/latest")).isEqualTo(Person.Role.ADMIN);
     }
 
     @Test

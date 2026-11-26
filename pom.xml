@@ -22,6 +22,9 @@
     <onnxruntime.version>1.31.1</onnxruntime.version>
     <djl.version>0.40.0</djl.version>
     <node.version>v24.22.2</node.version>
+    <!-- The golden-set evaluation needs Ollama and takes minutes, so it only runs with -Peval. -->
+    <eval.groups></eval.groups>
+    <eval.excludedGroups>eval</eval.excludedGroups>
   </properties>
 
   <dependencies>
@@ -54,10 +57,32 @@
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
       </plugin>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <groups>${eval.groups}</groups>
+          <excludedGroups>${eval.excludedGroups}</excludedGroups>
+        </configuration>
+      </plugin>
     </plugins>
   </build>
 
   <profiles>
+    <!--
+      Runs only the golden-set evaluation against the real Ollama and reranker:
+        mvn test -Peval -DskipFrontend
+      Options: -Deval.dataDir=~/.resolvedesk (settings and reranker model to use), -Deval.answers=false,
+      -Deval.ablations=false, -Deval.judgeModel=qwen2.5:14b, -Deval.cases=vpn-home,printer-jobs, and floors such as
+      -Deval.min.incidents.ndcg@5=0.8 that fail the build when a metric drops below them. The report is written to
+      target/eval/report.md and report.json.
+    -->
+    <profile>
+      <id>eval</id>
+      <properties>
+        <eval.groups>eval</eval.groups>
+        <eval.excludedGroups></eval.excludedGroups>
+      </properties>
+    </profile>
     <!-- Builds the Angular app into the jar. Skip with -DskipFrontend for backend-only work. -->
     <profile>
       <id>frontend</id>

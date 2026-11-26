@@ -16,7 +16,10 @@ Then record whether the ticket stays resolved or gets reopened. That gives each 
 - Effect: a five-year-old fix that keeps working stays high, and a recent fix that keeps getting reopened drops.
 - Builds on: `TicketService.resolve`, `reopen`, and the citation list in the `done` event.
 
-### Evaluation harness
+### Evaluation harness (done)
+
+Implemented in `com.resolvedesk.eval`. See "Evaluation harness" in the README. Not done yet: evaluating against your own
+tickets (it uses the sample corpus only), and a UI page.
 
 Build a golden set of tickets, each with the sources a correct answer should use, and measure the pipeline against it.
 
