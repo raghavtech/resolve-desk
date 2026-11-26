@@ -9,6 +9,7 @@ import { Api, AuthStore, Role, StatusStore, errorMessage } from './api';
       <section class="card login-card">
         <div class="brand big"><img src="favicon.svg" alt="" width="28" height="28" />Acme Service Desk</div>
         <p class="muted">Sign in to file and track IT, HR and customer service tickets.</p>
+        <p class="muted small">Powered by ResolveDesk</p>
         @if (error(); as e) {
           <div class="notice bad" role="alert">{{ e }}</div>
         }
@@ -26,7 +27,7 @@ import { Api, AuthStore, Role, StatusStore, errorMessage } from './api';
       <section class="card login-card demo">
         <h2>Demo accounts</h2>
         <p class="muted small">Everyone shares the demo password <code>acme123</code>, unless the server sets another with
-          <code>ragsearch.demo-password</code>. Choose a person to fill in their username.</p>
+          <code>resolvedesk.demo-password</code>. Choose a person to fill in their username.</p>
         @for (g of groups(); track g.role) {
           <p class="small-title muted">{{ g.label }}</p>
           <div class="demo-list">

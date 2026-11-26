@@ -1,5 +1,6 @@
 server:
-  # No authentication: the API can read your indexed documents, so it only listens on this machine.
+  # Sign-in is a demo with one shared password, and the API can read your indexed documents, so it only
+  # listens on this machine.
   address: 127.0.0.1
   port: 8484
   compression:
@@ -8,7 +9,7 @@ server:
 
 spring:
   application:
-    name: ragsearch
+    name: resolvedesk
   servlet:
     multipart:
       max-file-size: 50MB
@@ -20,9 +21,11 @@ spring:
     virtual:
       enabled: false
 
-ragsearch:
-  data-dir: ${user.home}/.ragsearch
+resolvedesk:
+  data-dir: ${user.home}/.resolvedesk
   allowed-hosts: localhost,127.0.0.1,[::1]
+  # Everyone in the demo company signs in with this password.
+  demo-password: acme123
 
 logging:
   level:

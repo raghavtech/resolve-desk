@@ -1,0 +1,487 @@
+<mxfile host="app.diagrams.net" agent="ResolveDesk docs generator" version="24.7.17">
+  <diagram id="page-1" name="1. RAG pipeline overview">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1780" pageHeight="1180" math="0" shadow="0" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="ragpip1" value="Service desk RAG: how a ticket becomes cited resolution steps" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=24;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1400" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip2" value="Knowledge articles and past resolved incidents are searched side by side. Animated arrows show the order data moves in." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="40" y="56" width="1500" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip3" value="&lt;b&gt;New ticket&lt;/b&gt;&lt;br&gt;Employee files it on the Service desk page&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;“VPN not connecting from home”&lt;br&gt;“VPN app says gateway unreachable”&lt;br&gt;IT · product VPN&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="110" width="250" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip4" value="&lt;b&gt;1. Query rewriting + expansion&lt;/b&gt;&lt;br&gt;One LLM call writes 3 alternative queries and up to 8 related terms&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;e.g. “Gateway unreachable error”, + “remote access problem”&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="330" y="110" width="250" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip5" value="&lt;b&gt;2. Metadata filtering&lt;/b&gt;&lt;br&gt;Incidents: resolved, same category, within age limit&lt;br&gt;Articles: &lt;b&gt;published + active + not expired&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;e.g. retired AnyConnect article removed&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="620" y="110" width="250" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip6" value="&lt;b&gt;Incident index (Lucene)&lt;/b&gt;&lt;br&gt;BM25 on short description, description, resolution (+ expansion terms)&lt;br&gt;HNSW vectors (nomic-embed-text)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="910" y="90" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip7" value="&lt;b&gt;Knowledge index (Lucene)&lt;/b&gt;&lt;br&gt;BM25 on title, symptoms, keywords, steps (+ expansion terms)&lt;br&gt;HNSW vectors" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="910" y="250" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip8" value="&lt;b&gt;3. Multi-query retrieval + RRF&lt;/b&gt;&lt;br&gt;4 queries × (BM25 + vector) = 8 ranked lists, fused with 1/(60+rank)&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;e.g. 24 incident candidates&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="90" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip9" value="&lt;b&gt;3. Multi-query retrieval + RRF&lt;/b&gt;&lt;br&gt;Same queries against articles, fused separately&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;e.g. 3 article candidates&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="250" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip10" value="&lt;b&gt;4. Cross-encoder rerank&lt;/b&gt;&lt;br&gt;One pass scores the ticket against each candidate’s problem + fix (0 to 1)&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;e.g. KB0010001 1.000, INC0010003 1.000, INC0010002 0.027&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="1490" y="160" width="250" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip11" value="&lt;b&gt;5. Metadata boost + recency&lt;/b&gt;&lt;br&gt;score = relevance × metadata × (0.5 + 0.5 × 0.5^(age/180))&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;e.g. INC0010005 (10 days) moves #2 → #1&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="1490" y="430" width="250" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip12" value="&lt;b&gt;6. Article covers it?&lt;/b&gt;&lt;br&gt;best article relevance ≥ 0.5" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;rhombus;" vertex="1" parent="1">
+          <mxGeometry x="1215" y="425" width="220" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip13" value="&lt;b&gt;7. Article priority&lt;/b&gt;&lt;br&gt;Articles first: the article + at most 1 supporting incident&lt;br&gt;(or Articles only / Balanced)&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;e.g. KB0010001 leads the prompt&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="910" y="430" width="250" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip14" value="&lt;b&gt;8. Context compression&lt;/b&gt;&lt;br&gt;Supersede outdated incidents, merge duplicate fixes, drop work-log chatter, label current / MAY BE OUTDATED&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;e.g. 1,174 → 521 chars&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="620" y="430" width="250" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip15" value="&lt;b&gt;9. LLM generation&lt;/b&gt;&lt;br&gt;Ollama llama3.2 writes a cause + numbered steps, each cited&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;e.g. “1. Uninstall AnyConnect [KB0010001]”&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="330" y="430" width="250" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip16" value="&lt;b&gt;Suggested resolution&lt;/b&gt;&lt;br&gt;Shown on the ticket with clickable citations&lt;br&gt;Unknown citations are flagged&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;context viewable in “Show context”&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="430" width="250" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip17" value="&lt;b&gt;Agent resolves the ticket&lt;/b&gt;&lt;br&gt;“Use suggested steps” fills the notes&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;INC0010081 resolved&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="680" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip18" value="&lt;b&gt;Knowledge gap&lt;/b&gt;&lt;br&gt;“No published knowledge article covers this issue”&lt;br&gt;→ &lt;b&gt;Draft knowledge article&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="680" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip19" value="&lt;b&gt;LLM drafts the article&lt;/b&gt;&lt;br&gt;From the ticket, its resolution and current similar incidents&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;KB0010013 “Outlook not syncing…”&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="910" y="680" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip20" value="&lt;b&gt;Draft → In review → Published&lt;/b&gt;&lt;br&gt;An agent edits and approves it&lt;br&gt;Retired / expired articles are never used" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="620" y="680" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip21" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip3" target="ragpip4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip22" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip4" target="ragpip5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="ragpip5" target="ragpip6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip24" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#d79b00;labelBackgroundColor=#ffffff;flowAnimation=1;exitX=1;exitY=0.65;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="ragpip5" target="ragpip7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip25" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip6" target="ragpip8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip26" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#d79b00;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip7" target="ragpip9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip27" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;entryX=0;entryY=0.3;entryDx=0;entryDy=0;" edge="1" parent="1" source="ragpip8" target="ragpip10">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip28" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#d79b00;labelBackgroundColor=#ffffff;flowAnimation=1;entryX=0;entryY=0.7;entryDx=0;entryDy=0;" edge="1" parent="1" source="ragpip9" target="ragpip10">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip29" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip10" target="ragpip11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip30" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip11" target="ragpip12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip31" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip12" target="ragpip13">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip32" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip13" target="ragpip14">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip33" value="no: incidents as usual" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#9673a6;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#9673a6;labelBackgroundColor=#ffffff;flowAnimation=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="ragpip12" target="ragpip14">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1325" y="600" />
+              <mxPoint x="745" y="600" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ragpip34" value="no: also offer" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b85450;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#b85450;labelBackgroundColor=#ffffff;flowAnimation=1;dashed=1;exitX=0.75;exitY=0.85;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ragpip12" target="ragpip18">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip35" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip14" target="ragpip15">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip36" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip15" target="ragpip16">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip37" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip16" target="ragpip17">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip38" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b85450;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#b85450;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip18" target="ragpip19">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip39" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#d79b00;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="ragpip19" target="ragpip20">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip40" value="&lt;font color='#2e7d32'&gt;published → searchable&lt;/font&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1045" y="376" width="170" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip41" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2e7d32;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#2e7d32;labelBackgroundColor=#ffffff;flowAnimation=1;exitX=1;exitY=0.2;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="ragpip20" target="ragpip7">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="890" y="704" />
+              <mxPoint x="890" y="400" />
+              <mxPoint x="1035" y="400" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ragpip42" value="&lt;font color='#2e7d32'&gt;↺ the resolved ticket becomes a past incident for future tickets&lt;/font&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="520" y="902" width="560" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip43" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2e7d32;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#2e7d32;labelBackgroundColor=#ffffff;flowAnimation=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ragpip17" target="ragpip6">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="165" y="900" />
+              <mxPoint x="1760" y="900" />
+              <mxPoint x="1760" y="70" />
+              <mxPoint x="1035" y="70" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ragpip44" value="&lt;b&gt;Legend&lt;/b&gt;&lt;br&gt;&lt;font color='#1f6feb'&gt;━━ ▶&lt;/font&gt; main data flow (animated)&amp;nbsp;&amp;nbsp;&amp;nbsp;&lt;font color='#2e7d32'&gt;━━ ▶&lt;/font&gt; feedback loop: new knowledge&amp;nbsp;&amp;nbsp;&amp;nbsp;&lt;font color='#b85450'&gt;╍╍ ▶&lt;/font&gt; knowledge gap path&lt;br&gt;&lt;br&gt;&lt;span style='background:#e1d5e7'&gt;&amp;nbsp;LLM (Ollama)&amp;nbsp;&lt;/span&gt;&amp;nbsp;&lt;span style='background:#d5e8d4'&gt;&amp;nbsp;incident retrieval&amp;nbsp;&lt;/span&gt;&amp;nbsp;&lt;span style='background:#ffe6cc'&gt;&amp;nbsp;knowledge articles&amp;nbsp;&lt;/span&gt;&amp;nbsp;&lt;span style='background:#fff2cc'&gt;&amp;nbsp;scoring / compression&amp;nbsp;&lt;/span&gt;&amp;nbsp;&lt;span style='background:#f8cecc'&gt;&amp;nbsp;filters / gaps&amp;nbsp;&lt;/span&gt;&amp;nbsp;&lt;span style='background:#dae8fc'&gt;&amp;nbsp;people + UI&amp;nbsp;&lt;/span&gt;&lt;br&gt;&lt;br&gt;Everything runs locally: Spring Boot + Apache Lucene, Ollama for embeddings and the LLM, ONNX cross-encoder." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;" vertex="1" parent="1">
+          <mxGeometry x="40" y="960" width="760" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="ragpip45" value="&lt;b&gt;Why each stage is there&lt;/b&gt;&lt;br&gt;• Rewriting, expansion and multi-query: employees describe symptoms in their own words, so several phrasings are searched.&lt;br&gt;• Hybrid search: BM25 catches exact names and error codes; vectors catch paraphrases.&lt;br&gt;• Metadata filtering: only usable records (resolved incidents; published, active, unexpired articles).&lt;br&gt;• Reranking: a cross-encoder reads ticket and candidate together, so it is far more precise than retrieval.&lt;br&gt;• Recency: newer fixes reflect current tools and policies; old ones may no longer apply.&lt;br&gt;• Context compression: the model sees only what helps, with outdated or duplicate fixes removed." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;shape=note;size=14;align=left;spacingLeft=10;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="840" y="960" width="900" height="150" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="page-2" name="2. Worked example (VPN ticket)">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1560" math="0" shadow="0" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="worked1" value="Worked example: one VPN ticket through every stage" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=24;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1500" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="worked2" value="Real values from a test run with the sample data (llama3.2:3b, nomic-embed-text, ms-marco-MiniLM cross-encoder)." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="40" y="56" width="1500" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="worked3" value="&lt;b&gt;Ticket&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="100" width="280" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="worked4" value="&lt;b&gt;INC… · IT · product VPN · location New York&lt;/b&gt;&lt;br&gt;Short description: “VPN not connecting from home”&lt;br&gt;Description: “VPN app says gateway unreachable”" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="100" width="1280" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="worked5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked3" target="worked4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked6" value="&lt;b&gt;1. Rewrite + expand (LLM)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="244" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="worked7" value="&lt;b&gt;Queries searched:&lt;/b&gt; the ticket text, “VPN connection not working”, “Gateway unreachable error”, “VPN app failing to connect”&lt;br&gt;&lt;b&gt;Expansion terms&lt;/b&gt; (BM25 only, weight 0.3): connection failure · network connectivity issue · remote access problem · connection timeout · …" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="244" width="1280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="worked8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked6" target="worked7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked9" value="&lt;b&gt;2. Metadata filtering&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="378" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="worked10" value="Incidents: state resolved + category IT → 26 eligible. Product VPN is a &lt;i&gt;boost&lt;/i&gt;, not a filter.&lt;br&gt;Articles: published + active + not expired → &lt;b&gt;KB0010001 kept&lt;/b&gt;; &lt;font color='#b85450'&gt;KB0010008 (retired AnyConnect article) never reaches search&lt;/font&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="378" width="1280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="worked11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked9" target="worked10">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked12" value="&lt;b&gt;3. Hybrid retrieval + RRF&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="512" width="280" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="worked13" value="4 queries × BM25 → 35 hits · 4 queries × HNSW → 96 hits · fused per source with RRF (k = 60)&lt;br&gt;→ &lt;b&gt;24 incident candidates&lt;/b&gt; and &lt;b&gt;3 article candidates&lt;/b&gt;. An incident found by several queries and both retrievers rises to the top." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="512" width="1280" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="worked14" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked12" target="worked13">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked15" value="&lt;b&gt;4. Cross-encoder rerank&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="656" width="280" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="worked16" value="&lt;table style='font-size:12px' cellpadding='2'&gt;&lt;tr&gt;&lt;td&gt;&lt;b&gt;Record&lt;/b&gt;&lt;/td&gt;&lt;td&gt;&lt;b&gt;Relevance&lt;/b&gt;&lt;/td&gt;&lt;td&gt;&lt;b&gt;Age&lt;/b&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;KB0010001 VPN won't connect (article)&lt;/td&gt;&lt;td&gt;1.000&lt;/td&gt;&lt;td&gt;3 months&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;INC0010003 Cannot connect to VPN remotely&lt;/td&gt;&lt;td&gt;1.000&lt;/td&gt;&lt;td&gt;39 days&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;INC0010005 VPN gateway unreachable after refresh&lt;/td&gt;&lt;td&gt;0.998&lt;/td&gt;&lt;td&gt;10 days&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;INC0010001 VPN not connecting from home (AnyConnect)&lt;/td&gt;&lt;td&gt;0.994&lt;/td&gt;&lt;td&gt;4.9 years&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;INC0010002 AnyConnect certificate error&lt;/td&gt;&lt;td&gt;0.027&lt;/td&gt;&lt;td&gt;3.7 years&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="656" width="1280" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="worked17" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked15" target="worked16">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked18" value="&lt;b&gt;5. Metadata + recency&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="840" width="280" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="worked19" value="&lt;table style='font-size:12px' cellpadding='2'&gt;&lt;tr&gt;&lt;td&gt;&lt;b&gt;Record&lt;/b&gt;&lt;/td&gt;&lt;td&gt;&lt;b&gt;× metadata&lt;/b&gt;&lt;/td&gt;&lt;td&gt;&lt;b&gt;× recency&lt;/b&gt;&lt;/td&gt;&lt;td&gt;&lt;b&gt;Score&lt;/b&gt;&lt;/td&gt;&lt;td&gt;&lt;b&gt;Rank&lt;/b&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;INC0010005&lt;/td&gt;&lt;td&gt;1.00&lt;/td&gt;&lt;td&gt;0.96&lt;/td&gt;&lt;td&gt;&lt;b&gt;0.979&lt;/b&gt;&lt;/td&gt;&lt;td&gt;#2 → &lt;b&gt;#1 ↑&lt;/b&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;INC0010003&lt;/td&gt;&lt;td&gt;1.00&lt;/td&gt;&lt;td&gt;0.86&lt;/td&gt;&lt;td&gt;0.930&lt;/td&gt;&lt;td&gt;#1 → #2 ↓&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;INC0010001&lt;/td&gt;&lt;td&gt;1.00&lt;/td&gt;&lt;td&gt;0.00&lt;/td&gt;&lt;td&gt;0.498&lt;/td&gt;&lt;td&gt;#3&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;INC0010002&lt;/td&gt;&lt;td&gt;1.00&lt;/td&gt;&lt;td&gt;0.01&lt;/td&gt;&lt;td&gt;0.013&lt;/td&gt;&lt;td&gt;#4&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;The 4.9-year-old fix is just as relevant but keeps only half its score." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="840" width="1280" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="worked20" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked18" target="worked19">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked21" value="&lt;b&gt;6. Coverage check&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1024" width="280" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="worked22" value="Best article KB0010001 relevance 1.00 ≥ 0.5 → &lt;b&gt;documented&lt;/b&gt;. No “draft an article” banner. Article priority = &lt;b&gt;Articles first&lt;/b&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="1024" width="1280" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="worked23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked21" target="worked22">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked24" value="&lt;b&gt;7. Context compression&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1138" width="280" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="worked25" value="• INC0010001 is &lt;b&gt;MAY BE OUTDATED&lt;/b&gt; (older than 365 days) and a current fix covers the problem → &lt;font color='#b85450'&gt;superseded&lt;/font&gt;&lt;br&gt;• INC0010003 has nearly the same fix as INC0010005 → &lt;b&gt;merged&lt;/b&gt; (“the same fix also resolved INC0010003”)&lt;br&gt;• INC0010002 relevance 0.027 is below the 0.05 prompt floor → &lt;font color='#b85450'&gt;listed, not sent&lt;/font&gt;&lt;br&gt;• Only problem + resolution are sent; descriptions and chatter like “Called user, no answer” are dropped → &lt;b&gt;1,174 → 521 chars&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="1138" width="1280" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="worked26" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked24" target="worked25">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked27" value="&lt;b&gt;8. Prompt to the LLM&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1312" width="280" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="worked28" value="&lt;font face='Courier New' style='font-size:11px'&gt;&amp;lt;knowledge_articles&amp;gt; [KB0010001] Knowledge article, published, updated … Steps: 1. Uninstall Cisco AnyConnect … &amp;lt;/knowledge_articles&amp;gt;&lt;br&gt;&amp;lt;past_incidents&amp;gt; (Supporting detail only. KB0010001 covers this problem …) [INC0010005] IT, resolved … (10 days ago, current) … &amp;lt;/past_incidents&amp;gt;&lt;br&gt;&amp;lt;new_ticket&amp;gt; … &amp;lt;/new_ticket&amp;gt;&lt;/font&gt;&lt;br&gt;Rules: follow articles; prefer current incidents; cite only numbers above." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="1312" width="1280" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="worked29" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked27" target="worked28">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked30" value="&lt;b&gt;9. Answer&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1476" width="280" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="worked31" value="Summary: the VPN gateway is unreachable because Cisco AnyConnect was retired in the 2026 network migration.&lt;br&gt;1. Uninstall Cisco AnyConnect if it is still installed. &lt;b&gt;[KB0010001]&lt;/b&gt;&lt;br&gt;2. Install GlobalProtect from Company Portal (Windows) or Self Service (macOS). &lt;b&gt;[KB0010001, INC0010005]&lt;/b&gt;&lt;br&gt;3. Enter portal gp.acme.example and sign in with Okta SSO. &lt;b&gt;[KB0010001]&lt;/b&gt;&lt;br&gt;4. Approve the Okta Verify push. &lt;b&gt;[KB0010001]&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;Every citation was among the retrieved records, so nothing is flagged.&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="1476" width="1280" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="worked32" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#999999;strokeWidth=1;endArrow=block;endFill=1;fontSize=11;fontColor=#999999;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="worked30" target="worked31">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked33" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="worked3" target="worked6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked34" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="worked6" target="worked9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked35" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="worked9" target="worked12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked36" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="worked12" target="worked15">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked37" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="worked15" target="worked18">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked38" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="worked18" target="worked21">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked39" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="worked21" target="worked24">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked40" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="worked24" target="worked27">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked41" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="worked27" target="worked30">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worked42" value="&lt;font color='#2e7d32'&gt;↺ The agent resolves the ticket, and it becomes a past incident the next ticket can learn from (green loop).&lt;/font&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1630" width="900" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="worked43" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2e7d32;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#2e7d32;labelBackgroundColor=#ffffff;flowAnimation=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="worked30" target="worked3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="18" y="1546.0" />
+              <mxPoint x="18" y="155.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="page-3" name="3. Scoring and recency">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1000" math="0" shadow="0" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="scorin1" value="How relevance, metadata and recency combine" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=24;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1400" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin2" value="&lt;b&gt;Relevance (0 to 1)&lt;/b&gt;&lt;br&gt;Cross-encoder score of ticket vs. the candidate’s problem + fix&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;without the reranker: fused RRF score scaled to 0..1&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="100" width="300" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin3" value="&lt;b&gt;× metadata factor&lt;/b&gt;&lt;br&gt;(1 − 0.3) + 0.3 × match&lt;br&gt;match: same value 1 · unknown 0.5 · different 0&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;averaged over product, location, group&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="420" y="100" width="300" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin4" value="&lt;b&gt;× recency factor&lt;/b&gt;&lt;br&gt;(1 − w) + w × 0.5^(age / half-life)&lt;br&gt;incidents: w 0.5, half-life 180 days&lt;br&gt;articles: w 0.2, half-life 365 days" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="800" y="100" width="300" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin5" value="&lt;b&gt;= final score&lt;/b&gt;&lt;br&gt;sorts each list&lt;br&gt;Every factor multiplies, so an unrelated record can never be promoted by being new." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="1180" y="100" width="300" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="scorin2" target="scorin3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="scorin3" target="scorin4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="scorin4" target="scorin5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin9" value="&lt;b&gt;Recency for incidents (half-life 180 days, weight 0.5)&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;table cellpadding='4' style='font-size:12px'&gt;&lt;tr&gt;&lt;td&gt;&lt;b&gt;Age&lt;/b&gt;&lt;/td&gt;&lt;td&gt;&lt;b&gt;0.5^(age/180)&lt;/b&gt;&lt;/td&gt;&lt;td&gt;&lt;b&gt;factor&lt;/b&gt;&lt;/td&gt;&lt;td&gt;&lt;b&gt;keeps&lt;/b&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;today&lt;/td&gt;&lt;td&gt;1.00&lt;/td&gt;&lt;td&gt;1.00&lt;/td&gt;&lt;td&gt;100%&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;90 days&lt;/td&gt;&lt;td&gt;0.71&lt;/td&gt;&lt;td&gt;0.85&lt;/td&gt;&lt;td&gt;85%&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;180 days&lt;/td&gt;&lt;td&gt;0.50&lt;/td&gt;&lt;td&gt;0.75&lt;/td&gt;&lt;td&gt;75%&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;1 year&lt;/td&gt;&lt;td&gt;0.25&lt;/td&gt;&lt;td&gt;0.62&lt;/td&gt;&lt;td&gt;62%&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;2 years&lt;/td&gt;&lt;td&gt;0.06&lt;/td&gt;&lt;td&gt;0.53&lt;/td&gt;&lt;td&gt;53%&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;5 years&lt;/td&gt;&lt;td&gt;0.00&lt;/td&gt;&lt;td&gt;0.50&lt;/td&gt;&lt;td&gt;50% (floor)&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;" vertex="1" parent="1">
+          <mxGeometry x="40" y="290" width="520" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin10" value="&lt;b&gt;INC0010005 (resolved 10 days ago)&lt;/b&gt;&lt;br&gt;0.998 × 1.00 × (0.5 + 0.5 × 0.96)&lt;br&gt;= &lt;b&gt;0.979&lt;/b&gt; → rank &lt;b&gt;#1&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=13;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="640" y="290" width="420" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin11" value="&lt;b&gt;INC0010001 (resolved 4.9 years ago)&lt;/b&gt;&lt;br&gt;0.994 × 1.00 × (0.5 + 0.5 × 0.00)&lt;br&gt;= &lt;b&gt;0.498&lt;/b&gt; → rank #3, then superseded" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=13;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="640" y="470" width="420" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin12" value="&lt;b&gt;Result&lt;/b&gt;&lt;br&gt;Equally relevant fixes are ordered newest first.&lt;br&gt;The old AnyConnect fix stays visible in the list but is labeled &lt;b&gt;MAY BE OUTDATED&lt;/b&gt; and left out of the prompt, because a current fix covers the same problem." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="370" width="400" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin13" value="wins" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="scorin10" target="scorin12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin14" value="loses" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b85450;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#b85450;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="scorin11" target="scorin12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="scorin15" value="&lt;b&gt;Tuning (Settings › Incident search and Settings › Knowledge base)&lt;/b&gt;&lt;br&gt;&lt;br&gt;• &lt;b&gt;Recency half-life&lt;/b&gt; (180 days): how fast fixes go stale. Shorter = stronger preference for new fixes.&lt;br&gt;• &lt;b&gt;Recency weight&lt;/b&gt; (0.5): 0 ignores age; 1 lets very old fixes drop to zero.&lt;br&gt;• &lt;b&gt;Label as outdated after&lt;/b&gt; (365 days): older incidents are marked MAY BE OUTDATED in the prompt.&lt;br&gt;• &lt;b&gt;Leave out superseded incidents&lt;/b&gt;: outdated incidents are dropped when a current incident or article with relevance ≥ 0.5 covers the problem.&lt;br&gt;• &lt;b&gt;Metadata mode&lt;/b&gt;: Boost (default) · Filter to exact matches · Ignore.&lt;br&gt;• &lt;b&gt;Article priority&lt;/b&gt;: Articles first (default) · Articles only · Balanced.&lt;br&gt;• &lt;b&gt;Minimum relevance for the prompt&lt;/b&gt; (0.05): weaker matches are listed but never sent to the model." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;align=left;verticalAlign=middle;spacing=8;arcSize=8;shape=note;size=14;align=left;spacingLeft=10;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="40" y="650" width="1500" height="300" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="page-4" name="4. Knowledge articles">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1100" math="0" shadow="0" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="knowle1" value="Knowledge articles: what search may use, and how gaps get documented" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=24;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1500" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle2" value="Lifecycle: only published + active + unexpired articles are searched" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=16;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="70" width="800" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle3" value="&lt;b&gt;Draft&lt;/b&gt;&lt;br&gt;being written&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;not searched&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="120" width="200" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle4" value="&lt;b&gt;In review&lt;/b&gt;&lt;br&gt;waiting for approval&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;not searched&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="320" y="120" width="200" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle5" value="&lt;b&gt;Published + active&lt;/b&gt;&lt;br&gt;&lt;font color='#2e7d32'&gt;&lt;b&gt;searched&lt;/b&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="600" y="120" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle6" value="&lt;b&gt;Retired&lt;/b&gt;&lt;br&gt;inactive&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;not searched&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="900" y="120" width="200" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle7" value="&lt;b&gt;Past valid-to date&lt;/b&gt;&lt;br&gt;checked on every search&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;not searched&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="600" y="280" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle8" value="&lt;b&gt;Published, inactive&lt;/b&gt;&lt;br&gt;switched off&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;not searched&lt;/i&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="900" y="280" width="200" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle9" value="submit" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="knowle3" target="knowle4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle10" value="approve" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="knowle4" target="knowle5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle11" value="retire" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="knowle5" target="knowle6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle12" value="reopen" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#9673a6;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#9673a6;labelBackgroundColor=#ffffff;flowAnimation=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="knowle6" target="knowle3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1000" y="95" />
+              <mxPoint x="140" y="95" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="knowle13" value="time passes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b85450;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#b85450;labelBackgroundColor=#ffffff;flowAnimation=1;dashed=1;" edge="1" parent="1" source="knowle5" target="knowle7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle14" value="untick Active" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b85450;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#b85450;labelBackgroundColor=#ffffff;flowAnimation=1;dashed=1;exitX=1;exitY=0.8;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="knowle5" target="knowle8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle15" value="publish directly" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#9673a6;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#9673a6;labelBackgroundColor=#ffffff;flowAnimation=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" edge="1" parent="1" source="knowle3" target="knowle5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="140" y="250" />
+              <mxPoint x="560" y="250" />
+              <mxPoint x="560" y="192" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="knowle16" value="&lt;b&gt;Sample data (12 articles, 7 searchable)&lt;/b&gt;&lt;br&gt;✔ KB0010001 VPN / GlobalProtect&lt;br&gt;✔ KB0010004 Payslips in Workday&lt;br&gt;✔ KB0010005 Refund a duplicate charge&lt;br&gt;…&lt;br&gt;✘ KB0010008 AnyConnect: &lt;i&gt;retired&lt;/i&gt;&lt;br&gt;✘ KB0010009 Wi-Fi: &lt;i&gt;in review&lt;/i&gt;&lt;br&gt;✘ KB0010010 Outlook: &lt;i&gt;draft&lt;/i&gt;&lt;br&gt;✘ KB0010011 ADP payslips: &lt;i&gt;expired&lt;/i&gt;&lt;br&gt;✘ KB0010012 API limits: &lt;i&gt;inactive&lt;/i&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;shape=note;size=14;align=left;spacingLeft=10;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="1160" y="120" width="500" height="250" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle17" value="Knowledge gap → drafted article (example: Outlook stops syncing)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=16;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="420" width="900" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle18" value="&lt;b&gt;Ticket INC0010081&lt;/b&gt;&lt;br&gt;“Outlook stopped getting new emails”&lt;br&gt;IT · Email · London" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="470" width="230" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle19" value="&lt;b&gt;Best article relevance ≥ 0.5?&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#555555&quot;&gt;&lt;i&gt;only a draft exists → none&lt;/i&gt;&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;rhombus;" vertex="1" parent="1">
+          <mxGeometry x="320" y="460" width="230" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle20" value="&lt;b&gt;Banner on the ticket&lt;/b&gt;&lt;br&gt;“No published knowledge article covers this issue.”&lt;br&gt;[ Draft knowledge article ]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="610" y="470" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle21" value="&lt;b&gt;LLM drafts (JSON)&lt;/b&gt;&lt;br&gt;Inputs: the ticket, its resolution if any, current similar incidents (outdated ones left out)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="920" y="470" width="300" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle22" value="&lt;b&gt;KB0010013 · Draft&lt;/b&gt;&lt;br&gt;Title: Outlook not syncing new emails on Windows&lt;br&gt;Cause: corrupted WebView cache after the October update&lt;br&gt;1. Sign out of new Outlook and close it.&lt;br&gt;2. Delete %localappdata%\Microsoft\Olk\EBWebView.&lt;br&gt;3. Reopen Outlook and sign in again." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;" vertex="1" parent="1">
+          <mxGeometry x="1280" y="470" width="360" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="knowle18" target="knowle19">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle24" value="no" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="knowle19" target="knowle20">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle25" value="agent clicks" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1f6feb;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#1f6feb;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="knowle20" target="knowle21">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle26" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#d79b00;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="knowle21" target="knowle22">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle27" value="&lt;b&gt;Yes: documented&lt;/b&gt;&lt;br&gt;Article leads the prompt (Article priority)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="320" y="670" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle28" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2e7d32;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#2e7d32;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="knowle19" target="knowle27">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle29" value="&lt;b&gt;Agent reviews → Published&lt;/b&gt;&lt;br&gt;Next similar ticket: covered by KB0010013 (relevance 1.00), no banner" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=center;verticalAlign=middle;spacing=8;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="1280" y="700" width="360" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle30" value="edit + approve" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#d79b00;labelBackgroundColor=#ffffff;flowAnimation=1;" edge="1" parent="1" source="knowle22" target="knowle29">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle31" value="&lt;font color='#2e7d32'&gt;↺ the next similar ticket is now documented&lt;/font&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="600" y="822" width="520" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle32" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2e7d32;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#2e7d32;labelBackgroundColor=#ffffff;flowAnimation=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="knowle29" target="knowle27">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1460" y="850" />
+              <mxPoint x="435" y="850" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="knowle33" value="&lt;b&gt;Fallback&lt;/b&gt;&lt;br&gt;If the model is unavailable or its draft is unusable, the draft is assembled from the ticket’s own text and resolution, with a warning. Every draft lists its sources and says “Review before publishing”." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=middle;spacing=8;arcSize=8;align=left;" vertex="1" parent="1">
+          <mxGeometry x="610" y="680" width="560" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle34" value="model fails" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b85450;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#b85450;labelBackgroundColor=#ffffff;flowAnimation=1;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="knowle21" target="knowle33">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="knowle35" value="&lt;b&gt;How articles and incidents work together&lt;/b&gt;&lt;br&gt;• Both are retrieved with the same rewritten queries, ranked separately, and reranked in one cross-encoder pass.&lt;br&gt;• Coverage = best published article relevance ≥ 0.5 (without the reranker it must also share keywords with the ticket).&lt;br&gt;• A covering article supersedes outdated incidents, and with &lt;b&gt;Articles first&lt;/b&gt; at most one supporting incident goes to the model (shown as “Held back” in the UI).&lt;br&gt;• Articles age more slowly than incidents (half-life 365 days, weight 0.2) because someone maintains them." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;align=left;verticalAlign=middle;spacing=8;arcSize=8;shape=note;size=14;align=left;spacingLeft=10;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="40" y="900" width="1600" height="160" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -43,7 +43,7 @@ import { Api, AuthStore, StatusStore } from './api';
       </header>
 
       @if (store.serverDown()) {
-        <div class="banner bad" role="alert">The service desk server isn't responding. Is the jar still running?</div>
+        <div class="banner bad" role="alert">The ResolveDesk server isn't responding. Is the jar still running?</div>
       } @else if (auth.staff()) {
         @for (a of alerts(); track a) {
           <div class="banner warn" role="alert">{{ a }}</div>

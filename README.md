@@ -1,6 +1,8 @@
-# RAG Search
+# ResolveDesk
 
-Search and ask questions across your own documents, entirely on your laptop. It handles text, Markdown, PDF, Word, HTML, RTF, ODT and PowerPoint files. One jar contains the backend and the Angular UI, and the only other thing it needs is Ollama.
+An AI service desk for IT, HR and customer service tickets that runs entirely on your laptop. An **AI specialist** picks up each new ticket. It triages the ticket, searches knowledge articles and recently resolved incidents with an advanced RAG pipeline (query rewriting and expansion, hybrid search, reranking and recency ranking), plans a fix, and scores its own confidence. It then fixes what it safely can, such as unlocking an account, and hands the rest to the right support group with its notes.
+
+ResolveDesk also searches and answers questions across your own documents: text, Markdown, PDF, Word, HTML, RTF, ODT and PowerPoint. One jar contains the backend and the Angular UI, and the only other thing it needs is Ollama.
 
 ## Quick start
 
@@ -8,30 +10,30 @@ Requires Java 17 or newer and [Ollama](https://ollama.com) running locally.
 
 ```bash
 ollama pull nomic-embed-text            # embeddings
-mvn package -DskipTests                 # builds target/ragsearch.jar (fetches its own Node for the UI)
-./ragsearch.sh start
+mvn package -DskipTests                 # builds target/resolvedesk.jar (fetches its own Node for the UI)
+./resolvedesk.sh start
 ```
 
-Open <http://localhost:8484> and sign in. The demo company, Acme Corp, has employees, support staff and an IT admin, and everyone shares the password `acme123` (change it with `--ragsearch.demo-password=...`). The sign-in page lists the accounts. Sign in as **priya.raman** (IT admin) for everything below.
+Open <http://localhost:8484> and sign in. The demo company, Acme Corp, has employees, support staff and an IT admin, and everyone shares the password `acme123` (change it with `--resolvedesk.demo-password=...`). The sign-in page lists the accounts. Sign in as **priya.raman** (IT admin) for everything below.
 
 1. **Library:** add a folder and click **Scan for changes**.
 2. **Settings > Reranking:** click **Download model**. This fetches the reranker from Hugging Face once, and it is the only time the app uses the internet.
 3. **Search:** use **Ask** for a cited answer, or **Search** for ranked passages.
 
-By default, the index, settings, models and logs live in `~/.ragsearch`.
+By default, the index, settings, models and logs live in `~/.resolvedesk`.
 
 ## Running it in the background
 
 ```bash
-./ragsearch.sh start            # starts it and waits until it's ready
-./ragsearch.sh status           # process, Ollama, index and ingest state
-./ragsearch.sh logs             # last 100 lines
-./ragsearch.sh logs -f          # follow the log (Ctrl+C to exit)
-./ragsearch.sh stop             # saves ingest progress, then exits
-./ragsearch.sh restart
+./resolvedesk.sh start            # starts it and waits until it's ready
+./resolvedesk.sh status           # process, Ollama, index and ingest state
+./resolvedesk.sh logs             # last 100 lines
+./resolvedesk.sh logs -f          # follow the log (Ctrl+C to exit)
+./resolvedesk.sh stop             # saves ingest progress, then exits
+./resolvedesk.sh restart
 ```
 
-Set `RAGSEARCH_PORT`, `RAGSEARCH_DATA_DIR` or `JAVA_OPTS` to change the port, data folder or JVM options, for example `RAGSEARCH_PORT=9000 JAVA_OPTS=-Xmx12g ./ragsearch.sh start`.
+Set `RESOLVEDESK_PORT`, `RESOLVEDESK_DATA_DIR` or `JAVA_OPTS` to change the port, data folder or JVM options, for example `RESOLVEDESK_PORT=9000 JAVA_OPTS=-Xmx12g ./resolvedesk.sh start`.
 
 ## How it works
 

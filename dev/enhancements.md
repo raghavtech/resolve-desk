@@ -1,6 +1,6 @@
 # Proposed enhancements
 
-Ideas for the next stage of RAG Search. Each one builds on something the system already does. They are grouped by
+Ideas for the next stage of ResolveDesk. Each one builds on something the system already does. They are grouped by
 the problem they solve, and the recommended order is at the end.
 
 ## 1. Learn from outcomes

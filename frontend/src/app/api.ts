@@ -509,7 +509,7 @@ export interface SuggestStats {
 
 export function errorMessage(e: unknown): string {
   if (e instanceof HttpErrorResponse) {
-    return e.error?.error ?? (e.status === 0 ? 'The RAG Search server is not responding.' : e.message);
+    return e.error?.error ?? (e.status === 0 ? 'The ResolveDesk server is not responding.' : e.message);
   }
   return e instanceof Error ? e.message : String(e);
 }
