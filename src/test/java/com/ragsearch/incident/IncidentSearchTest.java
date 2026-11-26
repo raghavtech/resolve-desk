@@ -63,7 +63,7 @@ class IncidentSearchTest {
         }
 
         @Override
-        public String chatJson(String model, String system, String user, int maxTokens) {
+        protected String doChatJson(String model, String system, String user, int maxTokens) {
             if (system.equals(KnowledgeService.DRAFT_SYSTEM)) {
                 if (draftFailure != null) {
                     throw draftFailure;
@@ -110,7 +110,7 @@ class IncidentSearchTest {
                                    String product, String location) {
         Instant at = NOW.minus(Duration.ofDays(daysAgo));
         return new Ticket(number, c, Ticket.State.RESOLVED, shortDesc, desc, fix, "Desk", product, location, null,
-                at.minusSeconds(3600), at);
+                at.minusSeconds(3600), at, null, null, null, null);
     }
 
     private IncidentSearchResult query(String shortDesc, String desc, String category, Boolean recency) {
@@ -168,7 +168,7 @@ class IncidentSearchTest {
                 resolved("INC0000001", Ticket.Category.IT, "Payslip portal login fails", "payslip", "Reset", 10),
                 resolved("HRC0000001", Ticket.Category.HR, "Where is my payslip", "payslip download", "Use Workday", 10),
                 new Ticket("HRC0000002", Ticket.Category.HR, Ticket.State.NEW, "Where is my payslip", "payslip", null,
-                        null, null, null, null, NOW, null)));
+                        null, null, null, null, NOW, null, null, null, null, null)));
         IncidentSearchResult r = search.search(new IncidentQuery("payslip", "where is my payslip", "HR", null, null, null,
                 null, null, "HRC0000001", null, null, null));
         assertThat(r.hits()).isEmpty();

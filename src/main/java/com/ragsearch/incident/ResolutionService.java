@@ -39,18 +39,47 @@ public class ResolutionService {
         this.reranker = reranker;
     }
 
-    /** Emits "sources", then "token" events, then "done". */
-    public void resolve(IncidentQuery q, BiConsumer<String, Object> emit, BooleanSupplier cancelled) {
+    /**
+     * Retrieval and context building, without generation: what the prompt would contain. The AI specialist's
+     * explorer plans from this, and {@link #resolve} streams an answer from it.
+     *
+     * @param result     the search result, with the article priority and compression stages added to its trace
+     * @param ticket     the ticket as the prompt shows it
+     * @param articles   the article section of the prompt, or "(none)"
+     * @param incidents  the incident section of the prompt
+     */
+    public record Prepared(IncidentSearchResult result, String ticket, String articles, String incidents,
+                           List<String> usedIncidents, List<String> usedArticles, Map<String, List<String>> sameFix,
+                           Map<String, String> supersededBy, List<String> heldBack, String context, int contextChars,
+                           int contextCharsBefore, boolean contextTrimmed) {
+
+        public boolean empty() {
+            return usedIncidents.isEmpty() && usedArticles.isEmpty();
+        }
+
+        /** Every incident and article number retrieved, for checking citations. */
+        public List<String> known() {
+            List<String> out = new ArrayList<>();
+            result.hits().forEach(h -> out.add(h.number()));
+            result.articles().forEach(a -> out.add(a.number()));
+            return out;
+        }
+    }
+
+    public Prepared prepare(IncidentQuery q) {
         AppSettings cfg = settings.get();
         AppSettings.Incidents ic = cfg.incidents;
         IncidentSearchResult result = search.search(q);
+        String ticket = "Category: " + (q.category() == null || q.category().isBlank() ? "Unknown" : q.category())
+                + (q.product() == null || q.product().isBlank() ? "" : "\nProduct: " + q.product().trim())
+                + (q.location() == null || q.location().isBlank() ? "" : "\nLocation: " + q.location().trim())
+                + "\nShort description: " + q.shortDescription().trim()
+                + (q.description() == null || q.description().isBlank() ? "" : "\nDescription: " + q.description().trim());
 
         ArticleContext articles = buildArticleContext(result.articles(), ic, cfg.knowledge);
         if (result.hits().isEmpty() && articles.used().isEmpty()) {
-            emit.accept("sources", result);
-            emit.accept("token", Map.of("t", NO_MATCH));
-            emit.accept("done", Map.of("incidents", 0, "articles", 0, "used", List.of(), "usedArticles", List.of()));
-            return;
+            return new Prepared(result, ticket, "(none)", "(none)", List.of(), List.of(), Map.of(), Map.of(), List.of(),
+                    "", 0, 0, false);
         }
 
         String ticketText = q.description() == null || q.description().isBlank()
@@ -80,15 +109,10 @@ public class ResolutionService {
                             context.charsBefore(), context.text().length(), context.supersededBy().size(),
                             context.merged(), context.dropped())));
         }
-        emit.accept("sources", new IncidentSearchResult(result.hits(), result.articles(), result.knowledge(),
+        IncidentSearchResult withTrace = new IncidentSearchResult(result.hits(), result.articles(), result.knowledge(),
                 result.queries(), result.expansions(), trace, result.warnings(), result.scoring(),
-                result.totalMillis() + System.currentTimeMillis() - t));
+                result.totalMillis() + System.currentTimeMillis() - t);
 
-        String ticket = "Category: " + (q.category() == null || q.category().isBlank() ? "Unknown" : q.category())
-                + (q.product() == null || q.product().isBlank() ? "" : "\nProduct: " + q.product().trim())
-                + (q.location() == null || q.location().isBlank() ? "" : "\nLocation: " + q.location().trim())
-                + "\nShort description: " + q.shortDescription().trim()
-                + (q.description() == null || q.description().isBlank() ? "" : "\nDescription: " + q.description().trim());
         String incidentText = context.text().isEmpty() ? "(none)" : context.text();
         if (priority.applied() && context.text().isEmpty()) {
             // "(none)" here reads to a small model as "nothing was found", so say why the section is empty.
@@ -98,7 +122,24 @@ public class ResolutionService {
             incidentText = "(Supporting detail only. " + result.knowledge().bestArticle() + " covers this problem, so "
                     + "follow its steps and use this only to add a detail the article doesn't mention.)\n\n" + incidentText;
         }
-        String prompt = fill(ic.userTemplate, articles.text().isEmpty() ? "(none)" : articles.text(), incidentText, ticket);
+        return new Prepared(withTrace, ticket, articles.text().isEmpty() ? "(none)" : articles.text(), incidentText,
+                context.used(), articles.used(), context.sameFix(), context.supersededBy(), heldBack,
+                (articles.text().isEmpty() ? "" : articles.text() + "\n\n") + context.text(), context.text().length(),
+                context.charsBefore(), context.trimmed());
+    }
+
+    /** Emits "sources", then "token" events, then "done". */
+    public void resolve(IncidentQuery q, BiConsumer<String, Object> emit, BooleanSupplier cancelled) {
+        AppSettings cfg = settings.get();
+        AppSettings.Incidents ic = cfg.incidents;
+        Prepared p = prepare(q);
+        emit.accept("sources", p.result());
+        if (p.empty()) {
+            emit.accept("token", Map.of("t", NO_MATCH));
+            emit.accept("done", Map.of("incidents", 0, "articles", 0, "used", List.of(), "usedArticles", List.of()));
+            return;
+        }
+        String prompt = fill(ic.userTemplate, p.articles(), p.incidents(), p.ticket());
 
         long started = System.currentTimeMillis();
         StringBuilder answer = new StringBuilder();
@@ -109,22 +150,19 @@ public class ResolutionService {
 
         Map<String, Object> done = new LinkedHashMap<>();
         done.put("model", cfg.generation.model);
-        done.put("incidents", context.used().size());
-        done.put("used", context.used());
-        done.put("articles", articles.used().size());
-        done.put("usedArticles", articles.used());
-        done.put("sameFix", context.sameFix());
+        done.put("incidents", p.usedIncidents().size());
+        done.put("used", p.usedIncidents());
+        done.put("articles", p.usedArticles().size());
+        done.put("usedArticles", p.usedArticles());
+        done.put("sameFix", p.sameFix());
         done.put("articlePriority", cfg.knowledge.priority.name());
-        done.put("heldBack", heldBack);
-        done.put("supersededBy", context.supersededBy());
-        List<String> known = new ArrayList<>();
-        result.hits().forEach(h -> known.add(h.number()));
-        result.articles().forEach(a -> known.add(a.number()));
-        done.put("unknownCitations", unknownCitations(answer.toString(), known));
-        done.put("context", (articles.text().isEmpty() ? "" : articles.text() + "\n\n") + context.text());
-        done.put("contextChars", context.text().length());
-        done.put("contextCharsBefore", context.charsBefore());
-        done.put("contextTrimmed", context.trimmed());
+        done.put("heldBack", p.heldBack());
+        done.put("supersededBy", p.supersededBy());
+        done.put("unknownCitations", unknownCitations(answer.toString(), p.known()));
+        done.put("context", p.context());
+        done.put("contextChars", p.contextChars());
+        done.put("contextCharsBefore", p.contextCharsBefore());
+        done.put("contextTrimmed", p.contextTrimmed());
         done.put("totalMillis", System.currentTimeMillis() - started);
         if (stats != null) {
             done.put("promptTokens", stats.promptTokens());
@@ -151,7 +189,7 @@ public class ResolutionService {
     private static final Pattern CITED = Pattern.compile("\\b[A-Z]{2,4}\\d{4,}\\b");
 
     /** Numbers in the answer that weren't among the retrieved incidents or articles: a sign the model made one up. */
-    static List<String> unknownCitations(String answer, List<String> known) {
+    public static List<String> unknownCitations(String answer, List<String> known) {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();
         Matcher m = CITED.matcher(answer);
         while (m.find()) {

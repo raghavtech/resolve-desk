@@ -26,6 +26,7 @@ public class AppSettings {
     @Valid @NotNull public Generation generation = new Generation();
     @Valid @NotNull public Incidents incidents = new Incidents();
     @Valid @NotNull public Knowledge knowledge = new Knowledge();
+    @Valid @NotNull public Agent agent = new Agent();
 
     public enum RetrievalMode { HYBRID, VECTOR, KEYWORD }
     public enum FusionMethod { RRF, WEIGHTED }
@@ -36,6 +37,34 @@ public class AppSettings {
     public enum MetadataMode { BOOST, FILTER, OFF }
     /** What reaches the model when a published article covers the issue. */
     public enum ArticlePriority { BALANCED, ARTICLES_FIRST, ARTICLES_ONLY }
+    /** What the AI specialist may do with an action: nothing, ask a person first, or run it on its own. */
+    public enum ActionMode { OFF, APPROVAL, AUTO }
+
+    /** The AI specialist: explorer, critic and remediation, run by the resolver. */
+    public static class Agent {
+        public boolean enabled = true;
+        /** New tickets go to the AI specialist first. Off, they wait for a person. */
+        public boolean autoPickup = true;
+        /** Blank uses the answer model. */
+        @NotNull public String model = "";
+        public boolean triageEnabled = true;
+        /** Critic score from which actions run without a person, if the action's mode allows it. */
+        @Min(1) @Max(5) public int autoMinScore = 4;
+        /** Below this the plan goes to a person instead of the employee. */
+        @Min(1) @Max(5) public int approvalMinScore = 3;
+        /**
+         * Research loops when the critic's score is below the automatic level: the explorer searches again for the
+         * gaps the critic named and rewrites the plan, before the AI asks the requester or hands off to a person.
+         */
+        @Min(0) @Max(5) public int researchLoops = 3;
+        /** Clarifying questions the AI may ask the requester before handing off. */
+        @Min(0) @Max(3) public int maxQuestions = 1;
+        @NotNull public ActionMode unlockAccount = ActionMode.AUTO;
+        @NotNull public ActionMode passwordResetLink = ActionMode.AUTO;
+        @Min(1) @Max(20) public int maxResetLinksPerDay = 3;
+        @Min(5) @Max(1440) public int resetLinkMinutes = 60;
+        @Min(200) @Max(8192) public int planMaxTokens = 900;
+    }
 
     /** Knowledge articles: searched alongside past incidents, and drafted when an issue isn't documented yet. */
     public static class Knowledge {

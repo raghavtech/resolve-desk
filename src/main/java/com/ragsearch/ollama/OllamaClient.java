@@ -181,8 +181,50 @@ public class OllamaClient {
         return chatJson(model, system, user, 400);
     }
 
+    private static final ThreadLocal<LlmCallListener> OBSERVER = new ThreadLocal<>();
+
+    /**
+     * Reports every JSON chat call on this thread to the listener until the returned scope closes. The AI specialist
+     * uses it to trace the exact prompts and replies of each step, including calls made deep inside the search.
+     */
+    /** Ends an {@link #observe} registration. Closing can't fail, so try-with-resources needs no catch. */
+    public interface Scope extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    public static Scope observe(LlmCallListener listener) {
+        LlmCallListener previous = OBSERVER.get();
+        OBSERVER.set(listener);
+        return () -> {
+            if (previous == null) {
+                OBSERVER.remove();
+            } else {
+                OBSERVER.set(previous);
+            }
+        };
+    }
+
     /** As above, with room for a longer reply such as a whole knowledge article. */
-    public String chatJson(String model, String system, String user, int maxTokens) {
+    public final String chatJson(String model, String system, String user, int maxTokens) {
+        LlmCallListener listener = OBSERVER.get();
+        long started = System.currentTimeMillis();
+        try {
+            String reply = doChatJson(model, system, user, maxTokens);
+            if (listener != null) {
+                listener.call(model, system, user, maxTokens, reply, System.currentTimeMillis() - started, null);
+            }
+            return reply;
+        } catch (RuntimeException e) {
+            if (listener != null) {
+                listener.call(model, system, user, maxTokens, null, System.currentTimeMillis() - started, String.valueOf(e.getMessage()));
+            }
+            throw e;
+        }
+    }
+
+    /** The call itself. Tests override this, so tracing still sees their replies. */
+    protected String doChatJson(String model, String system, String user, int maxTokens) {
         AppSettings s = settings.get();
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", model);

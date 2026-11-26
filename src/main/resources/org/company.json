@@ -1,0 +1,51 @@
+{
+  "company": "Acme Corp",
+  "domain": "acme.example",
+  "departments": [
+    {"id": "EXEC", "name": "Executive", "head": "E1000"},
+    {"id": "ENG", "name": "Engineering", "head": "E2010"},
+    {"id": "SALES", "name": "Sales & Marketing", "head": "E2020"},
+    {"id": "FIN", "name": "Finance", "head": "E2030"},
+    {"id": "HR", "name": "Human Resources", "head": "E1200"},
+    {"id": "CS", "name": "Customer Support", "head": "E1300"},
+    {"id": "IT", "name": "IT", "head": "E1100"}
+  ],
+  "groups": [
+    {"name": "Service Desk", "category": "IT", "description": "First line IT support."},
+    {"name": "Identity & Access", "category": "IT", "description": "Accounts, passwords, MFA and access requests."},
+    {"name": "End User Computing", "category": "IT", "description": "Laptops, software, printers and peripherals."},
+    {"name": "Network Operations", "category": "IT", "description": "VPN, Wi-Fi and file shares."},
+    {"name": "Messaging", "category": "IT", "description": "Email, Teams and collaboration tools."},
+    {"name": "HR Operations", "category": "HR", "description": "Employee records, leave and letters."},
+    {"name": "Payroll", "category": "HR", "description": "Pay, payslips, tax forms and bank details."},
+    {"name": "Benefits", "category": "HR", "description": "Health, dental and other benefits."},
+    {"name": "Customer Support", "category": "CSM", "description": "Customer accounts, portal and orders."},
+    {"name": "Billing Support", "category": "CSM", "description": "Invoices, charges and refunds."}
+  ],
+  "people": [
+    {"id": "E1000", "name": "Jordan Lee", "title": "Chief Executive Officer", "department": "EXEC", "location": "New York", "role": "EMPLOYEE"},
+
+    {"id": "E1100", "name": "Priya Raman", "title": "IT Director", "department": "IT", "location": "New York", "role": "ADMIN", "manager": "E1000", "groups": ["Service Desk", "Identity & Access"]},
+    {"id": "E1101", "name": "Marcus Chen", "title": "Service Desk Analyst", "department": "IT", "location": "New York", "role": "AGENT", "manager": "E1100", "groups": ["Service Desk"]},
+    {"id": "E1102", "name": "Sofia Alvarez", "title": "Identity & Access Engineer", "department": "IT", "location": "London", "role": "AGENT", "manager": "E1100", "groups": ["Identity & Access"]},
+    {"id": "E1103", "name": "Daniel Okafor", "title": "End User Computing Specialist", "department": "IT", "location": "London", "role": "AGENT", "manager": "E1100", "groups": ["End User Computing"]},
+    {"id": "E1104", "name": "Hannah Weber", "title": "Network Engineer", "department": "IT", "location": "New York", "role": "AGENT", "manager": "E1100", "groups": ["Network Operations"]},
+    {"id": "E1105", "name": "Arjun Mehta", "title": "Messaging Administrator", "department": "IT", "location": "Bangalore", "role": "AGENT", "manager": "E1100", "groups": ["Messaging", "Service Desk"]},
+    {"id": "AI0001", "name": "AI Specialist", "title": "AI service desk specialist", "department": "IT", "location": "Remote", "role": "AI", "manager": "E1100", "groups": ["Service Desk", "Identity & Access", "End User Computing", "Network Operations", "Messaging", "HR Operations", "Payroll", "Benefits", "Customer Support", "Billing Support"]},
+
+    {"id": "E1200", "name": "Grace Kim", "title": "HR Director", "department": "HR", "location": "New York", "role": "AGENT", "manager": "E1000", "groups": ["HR Operations", "Benefits"]},
+    {"id": "E1201", "name": "Tom Becker", "title": "Payroll Specialist", "department": "HR", "location": "London", "role": "AGENT", "manager": "E1200", "groups": ["Payroll"]},
+
+    {"id": "E1300", "name": "Lena Novak", "title": "Customer Support Lead", "department": "CS", "location": "London", "role": "AGENT", "manager": "E1000", "groups": ["Customer Support"]},
+    {"id": "E1301", "name": "Ravi Patel", "title": "Billing Support Specialist", "department": "CS", "location": "Bangalore", "role": "AGENT", "manager": "E1300", "groups": ["Billing Support"]},
+
+    {"id": "E2010", "name": "Alex Johnson", "title": "Engineering Manager", "department": "ENG", "location": "New York", "role": "EMPLOYEE", "manager": "E1000"},
+    {"id": "E2011", "name": "Maya Singh", "title": "Senior Software Engineer", "department": "ENG", "location": "Bangalore", "role": "EMPLOYEE", "manager": "E2010"},
+    {"id": "E2012", "name": "Lucas Silva", "title": "Product Designer", "department": "ENG", "location": "Remote", "role": "EMPLOYEE", "manager": "E2010"},
+    {"id": "E2020", "name": "Chloe Martin", "title": "VP Sales & Marketing", "department": "SALES", "location": "New York", "role": "EMPLOYEE", "manager": "E1000"},
+    {"id": "E2021", "name": "Oliver Brown", "title": "Account Executive", "department": "SALES", "location": "London", "role": "EMPLOYEE", "manager": "E2020"},
+    {"id": "E2022", "name": "Nina Rossi", "title": "Marketing Specialist", "department": "SALES", "location": "London", "role": "EMPLOYEE", "manager": "E2020"},
+    {"id": "E2030", "name": "Ethan Wright", "title": "Finance Manager", "department": "FIN", "location": "New York", "role": "EMPLOYEE", "manager": "E1000"},
+    {"id": "E2031", "name": "Zara Ahmed", "title": "Accountant", "department": "FIN", "location": "London", "role": "EMPLOYEE", "manager": "E2030"}
+  ]
+}

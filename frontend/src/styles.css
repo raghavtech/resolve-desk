@@ -86,7 +86,7 @@ code { font: 13px var(--mono); overflow-wrap: anywhere; }
 .page.search { max-width: 860px; }
 
 /* Controls */
-input[type='text'], input[type='search'], input[type='number'], select, textarea {
+input[type='text'], input[type='search'], input[type='number'], input[type='password'], input[type='date'], select, textarea {
   font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
   border-radius: 6px; padding: 6px 9px; min-width: 0;
 }
@@ -294,3 +294,24 @@ textarea.plain { font: inherit; font-size: 15px; }
   .searchbox input { order: 3; flex-basis: 100%; }
   .searchbox .btn { margin-left: auto; }
 }
+
+/* ---- Sign-in, people and the AI specialist ---- */
+.page.wide { max-width: 1240px; }
+.page.narrow { max-width: 560px; }
+.avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2); color: var(--ink); display: inline-flex;
+  align-items: center; justify-content: center; font-size: 11px; font-weight: 650; flex: none; }
+.avatar.ai { background: var(--accent); color: var(--accent-ink); }
+.avatar.sm { width: 20px; height: 20px; font-size: 9px; }
+.who { display: inline-flex; align-items: center; gap: 8px; }
+.who-text { display: flex; flex-direction: column; line-height: 1.15; font-size: 12px; }
+.who-text .muted { font-size: 11px; }
+.login-wrap { max-width: 980px; margin: 48px auto; padding: 0 20px; display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.login-card .brand.big { font-size: 20px; margin-bottom: 6px; }
+.demo-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.triage { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+@media (max-width: 760px) {
+  .login-wrap { grid-template-columns: 1fr; margin-top: 20px; }
+  .who-text { display: none; }
+}
+.seg.tabs { margin: 0 0 12px; }
+.page.search.trace-wide { max-width: 1180px; }

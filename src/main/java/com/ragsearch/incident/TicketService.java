@@ -35,7 +35,15 @@ public class TicketService {
                             @NotBlank String category,
                             @Size(max = 200) String requester,
                             @Size(max = 200) String product,
-                            @Size(max = 200) String location) {}
+                            @Size(max = 200) String location,
+                            @Size(max = 100) String subCategory,
+                            @Size(max = 20) String priority) {
+
+        public NewTicket(String shortDescription, String description, String category, String requester, String product,
+                         String location) {
+            this(shortDescription, description, category, requester, product, location, null, null);
+        }
+    }
 
     public record Resolution(@NotBlank @Size(max = 20000) String resolution,
                              @Size(max = 200) String assignmentGroup) {}
@@ -43,11 +51,51 @@ public class TicketService {
     public record ImportReport(int rows, int imported, int searchable, List<String> errors) {}
 
     public Ticket create(NewTicket req) {
+        return create(req, null, null);
+    }
+
+    /**
+     * @param requesterId the signed-in person filing it, which is what AI actions act on. The name and location
+     *                    in the request are only display text.
+     */
+    public Ticket create(NewTicket req, String requesterId, String requesterName) {
         Ticket.Category category = Ticket.Category.parse(req.category());
         Ticket t = new Ticket(index.nextNumber(category), category, Ticket.State.NEW, req.shortDescription().trim(),
                 blankToNull(req.description()), null, null, blankToNull(req.product()), blankToNull(req.location()),
-                blankToNull(req.requester()), clock.get(), null);
+                requesterName != null ? requesterName : blankToNull(req.requester()), clock.get(), null,
+                blankToNull(req.subCategory()), Ticket.Priority.parse(req.priority()), requesterId, null);
         index.upsert(List.of(t));
+        return t;
+    }
+
+    public Ticket assign(String number, Ticket.State state, String group, String assignee) {
+        Ticket t = require(number);
+        Ticket next = t.withAssignment(state, group, assignee);
+        index.upsert(List.of(next));
+        return next;
+    }
+
+    public Ticket setTriage(String number, String subCategory, Ticket.Priority priority) {
+        Ticket t = require(number);
+        Ticket next = t.withTriage(subCategory, priority);
+        index.upsert(List.of(next));
+        return next;
+    }
+
+    /** Resolves on behalf of whoever did the work, keeping them as the assignee. */
+    public Ticket resolveAs(String number, String resolution, String group, String assignee) {
+        Ticket t = require(number);
+        Ticket done = t.withOutcome(Ticket.State.RESOLVED, resolution.trim(), group, clock.get())
+                .withAssignment(Ticket.State.RESOLVED, group, assignee);
+        index.upsert(List.of(done));
+        return done;
+    }
+
+    private Ticket require(String number) {
+        Ticket t = index.get(number);
+        if (t == null) {
+            throw new IllegalArgumentException("Ticket " + number + " doesn't exist.");
+        }
         return t;
     }
 

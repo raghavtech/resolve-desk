@@ -38,7 +38,9 @@ public final class TicketImporter {
         alias("description", "description", "details", "body", "comments");
         alias("resolution", "resolution", "resolutionnotes", "closenotes", "resolutionsteps", "fix", "solution");
         alias("group", "assignmentgroup", "group", "team", "assignedgroup");
-        alias("product", "product", "service", "businessservice", "application", "ci", "cmdbci", "configurationitem", "subcategory");
+        alias("product", "product", "service", "businessservice", "application", "ci", "cmdbci", "configurationitem");
+        alias("subcategory", "subcategory", "subcat");
+        alias("priority", "priority", "urgency");
         alias("location", "location", "region", "site", "office", "country");
         alias("requester", "requester", "caller", "callerid", "openedby", "employee", "customer");
         alias("opened", "openedat", "opened", "created", "createdat", "syscreatedon", "openedon");
@@ -97,7 +99,8 @@ public final class TicketImporter {
         return new Ticket(number != null ? number : numberFor.apply(category), category, state, shortDescription,
                 blankToNull(row.get("description")), resolution, blankToNull(row.get("group")),
                 blankToNull(row.get("product")), blankToNull(row.get("location")),
-                blankToNull(row.get("requester")), opened, state.done() ? resolved : null);
+                blankToNull(row.get("requester")), opened, state.done() ? resolved : null,
+                blankToNull(row.get("subcategory")), Ticket.Priority.parse(row.get("priority")), null, null);
     }
 
     private static List<Map<String, String>> jsonRows(String content) {

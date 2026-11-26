@@ -3,18 +3,22 @@ import { DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { marked } from 'marked';
 import {
-  Api, CATEGORY_LABELS, IncidentResult, STATE_LABELS, StatusStore, SuggestStats, Ticket, age, errorMessage,
+  Api, AuthStore, CATEGORY_LABELS, IncidentResult, PRIORITY_LABELS, STATE_LABELS, StatusStore, SuggestStats, Ticket, age,
+  errorMessage,
 } from './api';
+import { AgentPanel } from './agent-panel';
+import { JournalPanel } from './journal-panel';
+import { TracePanel } from './trace-panel';
 
 // Also catches "[past incident INC0010001]", since small models sometimes add words inside the brackets.
 const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,\s*[A-Z]{2,4}\d{4,})*)\]/g;
 
 @Component({
   selector: 'app-ticket-page',
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, AgentPanel, JournalPanel, TracePanel],
   template: `
-    <div class="page search">
-      <p class="crumbs"><a routerLink="/tickets">Service desk</a> /</p>
+    <div class="page search" [class.trace-wide]="auth.staff() && tab() === 'trace'">
+      <p class="crumbs"><a routerLink="/tickets">{{ auth.staff() ? 'Tickets' : 'My tickets' }}</a> /</p>
 
       @if (error(); as e) {
         <div class="notice bad" role="alert">{{ e }}</div>
@@ -32,8 +36,21 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
             @if (t.location) {
               <span class="tag plain" title="Location">{{ t.location }}</span>
             }
+            @if (t.subCategory) {
+              <span class="tag plain" title="Sub-category">{{ t.subCategory }}</span>
+            }
+            @if (t.priority) {
+              <span class="tag" [class.warn]="t.priority === 'P1' || t.priority === 'P2'" title="Priority">{{ t.priority }} {{ priorityLabels[t.priority] }}</span>
+            }
             <span class="muted">Opened {{ t.openedAt | date: 'medium' }}{{ t.requester ? ' by ' + t.requester : '' }}</span>
           </div>
+          <p class="muted small" style="margin: 4px 0 0">
+            {{ t.assignmentGroup ? 'Group: ' + t.assignmentGroup : 'No group yet' }} ·
+            Assigned to {{ assigneeName() }}
+            @if (auth.staff() && !done() && t.assignedTo !== auth.person()?.id) {
+              · <button type="button" class="link" (click)="takeIt()">Assign to me</button>
+            }
+          </p>
           <h2 class="ticket-title">{{ t.shortDescription }}</h2>
           @if (t.description) {
             <p class="ticket-desc">{{ t.description }}</p>
@@ -45,17 +62,34 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
               <p>{{ t.resolution }}</p>
               <div class="row">
                 <button type="button" class="link" (click)="reopen()">Reopen ticket</button>
-                <button type="button" class="link" [disabled]="drafting()" (click)="draft()">
-                  {{ drafting() ? 'Drafting article…' : 'Draft a knowledge article from this fix' }}
-                </button>
+                @if (auth.staff()) {
+                  <button type="button" class="link" [disabled]="drafting()" (click)="draft()">
+                    {{ drafting() ? 'Drafting article…' : 'Draft a knowledge article from this fix' }}
+                  </button>
+                }
               </div>
             </div>
           }
         </section>
 
+        @if (auth.staff()) {
+          <div class="seg tabs" role="tablist" aria-label="Ticket views">
+            <button type="button" role="tab" [class.on]="tab() === 'work'" [attr.aria-selected]="tab() === 'work'" (click)="tab.set('work')">AI specialist &amp; activity</button>
+            <button type="button" role="tab" [class.on]="tab() === 'trace'" [attr.aria-selected]="tab() === 'trace'" (click)="tab.set('trace')">Execution trace</button>
+          </div>
+        }
+        @if (auth.staff() && tab() === 'trace') {
+          <app-trace-panel [number]="t.number" [refresh]="journalTick()" />
+        } @else {
+        <app-agent-panel [ticket]="t" [staff]="auth.staff()" [requester]="isRequester()" (changed)="reloadTicket()" />
+        <app-journal-panel [number]="t.number" [staff]="auth.staff()" [closed]="done()" [refresh]="journalTick()" (posted)="reloadTicket()" />
+
+        }
+
+        @if (auth.staff() && tab() === 'work') {
         <section class="answer" aria-live="polite" aria-label="Suggested resolution">
           <div class="card-head">
-            <h2>Suggested resolution</h2>
+            <h2>Explore sources yourself</h2>
             <div class="controls tight">
               <label title="Have the LLM write extra search queries for the ticket"><input #rw type="checkbox" class="toggle" [checked]="rewrite()" (change)="rewrite.set(rw.checked)" /> Query rewriting</label>
               <label title="Add synonyms and related terms to keyword search"><input #ex type="checkbox" class="toggle" [checked]="expand()" (change)="expand.set(ex.checked)" /> Expansion</label>
@@ -74,7 +108,8 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
           } @else if (busy()) {
             <p class="muted">{{ result() ? 'Writing steps from the best matches…' : 'Rewriting the query and searching past incidents…' }}</p>
           } @else {
-            <p class="muted">Search past resolved incidents for steps that fix this problem.</p>
+            <p class="muted">Run the RAG search yourself: knowledge articles and past resolved incidents, ranked by
+              relevance and recency, with suggested steps. The AI specialist uses the same search.</p>
           }
           @if (stats()?.unknownCitations?.length) {
             <div class="notice warn">
@@ -276,6 +311,7 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
             </div>
           </section>
         }
+        }
       } @else if (!error()) {
         <p class="muted">Loading…</p>
       }
@@ -287,6 +323,12 @@ export class TicketPage implements OnDestroy {
   private readonly store = inject(StatusStore);
   private readonly host = inject(ElementRef<HTMLElement>);
   private readonly router = inject(Router);
+  readonly auth = inject(AuthStore);
+  readonly priorityLabels = PRIORITY_LABELS;
+  readonly journalTick = signal(0);
+  /** Staff only: the working view, or the AI specialist's execution trace. */
+  readonly tab = signal<'work' | 'trace'>('work');
+  private readonly names = new Map<string, string>([['AI0001', 'the AI specialist']]);
 
   /** Bound from the route parameter. */
   readonly number = input.required<string>();
@@ -369,7 +411,45 @@ export class TicketPage implements OnDestroy {
       const t = await this.api.ticket(number);
       this.ticket.set(t);
       this.group.set(t.assignmentGroup ?? '');
-      if (!this.done()) void this.suggest();
+      // No automatic RAG run: the AI specialist already searched, and a second model call would slow it down.
+      if (this.auth.staff() && this.names.size === 1) {
+        void this.api.org().then((o) => {
+          o.people.forEach((r) => this.names.set(r.person.id, r.person.name));
+          this.ticket.update((x) => (x ? { ...x } : x));
+        }).catch(() => undefined);
+      }
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    }
+  }
+
+  readonly isRequester = computed(() => !!this.ticket() && this.ticket()!.requesterId === this.auth.person()?.id);
+
+  assigneeName() {
+    const t = this.ticket();
+    if (!t?.assignedTo) return 'nobody yet';
+    if (t.assignedTo === this.auth.person()?.id) return 'you';
+    return this.names.get(t.assignedTo) ?? (this.auth.staff() ? t.assignedTo : 'a member of the support team');
+  }
+
+  /** After the AI or the journal changed something: fresh ticket fields and journal entries. */
+  async reloadTicket() {
+    const t = this.ticket();
+    if (!t) return;
+    try {
+      this.ticket.set(await this.api.ticket(t.number));
+      this.journalTick.update((n) => n + 1);
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    }
+  }
+
+  async takeIt() {
+    const t = this.ticket();
+    if (!t) return;
+    try {
+      this.ticket.set(await this.api.assignTicket(t.number, 'me'));
+      this.journalTick.update((n) => n + 1);
     } catch (err) {
       this.error.set(errorMessage(err));
     }
@@ -464,6 +544,7 @@ export class TicketPage implements OnDestroy {
     this.saving.set(true);
     try {
       this.ticket.set(await this.api.resolveTicket(t.number, this.notes().trim(), this.group().trim() || undefined));
+      this.journalTick.update((n) => n + 1);
     } catch (err) {
       this.error.set(errorMessage(err));
     } finally {
@@ -476,6 +557,7 @@ export class TicketPage implements OnDestroy {
     if (!t) return;
     try {
       this.ticket.set(await this.api.reopenTicket(t.number));
+      this.journalTick.update((n) => n + 1);
     } catch (err) {
       this.error.set(errorMessage(err));
     }

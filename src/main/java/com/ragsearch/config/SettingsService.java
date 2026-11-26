@@ -78,6 +78,9 @@ public class SettingsService {
         if (!s.incidents.userTemplate.contains("{incidents}") || !s.incidents.userTemplate.contains("{ticket}")) {
             throw new IllegalArgumentException("The incident prompt template must contain {incidents} and {ticket}.");
         }
+        if (s.agent.approvalMinScore > s.agent.autoMinScore) {
+            throw new IllegalArgumentException("The approval score can't be higher than the automatic action score.");
+        }
         if (s.retrieval.vectorNumCandidates < s.retrieval.vectorTopK) {
             throw new IllegalArgumentException("Vector search candidates must be at least the vector top K.");
         }

@@ -12,7 +12,7 @@ mvn package -DskipTests                 # builds target/ragsearch.jar (fetches i
 ./ragsearch.sh start
 ```
 
-Open <http://localhost:8484>, then:
+Open <http://localhost:8484> and sign in. The demo company, Acme Corp, has employees, support staff and an IT admin, and everyone shares the password `acme123` (change it with `--ragsearch.demo-password=...`). The sign-in page lists the accounts. Sign in as **priya.raman** (IT admin) for everything below.
 
 1. **Library:** add a folder and click **Scan for changes**.
 2. **Settings > Reranking:** click **Download model**. This fetches the reranker from Hugging Face once, and it is the only time the app uses the internet.
@@ -103,6 +103,60 @@ To try it, click **Load sample articles** on the Knowledge page. Seven of the 12
 
 API: `GET/POST /api/kb`, `GET/PUT /api/kb/{number}`, `POST /api/kb/{number}/state` (`{"state": "PUBLISHED"}`), `POST /api/kb/draft` (`{"ticketNumber": "INC0010081"}`), `POST /api/kb/import`. Articles live in their own Lucene index under `knowledge/`, so replacing the ticket data never touches them.
 
+## AI specialist
+
+New tickets are worked by an **AI specialist** before a person sees them. It is a team of agents run in a fixed order by a **resolver**:
+
+1. **Triage.** Predicts category, sub-category and priority. Similar past incidents vote, then the model classifies against a fixed taxonomy and rates impact and urgency. A fixed impact × urgency matrix gives P1 to P4, and a ticket that says the person can't work is never low urgency. The new-ticket form shows the prediction while you type, and **Let AI decide** files under the predicted category.
+2. **Routing.** The ticket goes to the support group that owns that kind of problem, for example Identity & Access for account problems or Payroll for payslips. **The AI specialist is a member of every group and is assigned first.**
+3. **Explorer.** Runs the RAG search described above, then writes a plan as typed steps: **actions** the service desk can run, **requester** steps, and **staff** steps, each citing its sources.
+4. **Critic.** Scores the plan from 1 to 5. Retrieval evidence sets a cap, and the model's own judgment can only lower it. Evidence includes article coverage, reranker relevance, agreement between incidents, superseded outdated fixes, citations, and whether the ticket says enough to act on. Without the reranker, coverage is only keyword overlap, so the cap is 4.
+5. **Research loops.** While the score is below the automatic level, the critic names what's missing and suggests search queries. The explorer searches again with those queries added, rewrites the plan, and the critic scores it again. This repeats up to **3 times** by default (Settings > AI specialist > Research loops, 0 to 5), stops early when there's nothing new to search for, and keeps the best attempt. A ticket that's simply too vague skips research and gets a clarifying question.
+6. **Policy gate and remediation.** Each action is checked separately from the critic:
+   - the action is allowed in Settings;
+   - the requester is signed in, and actions only ever target **their own** account (the action takes no parameters, so ticket text can't redirect it);
+   - the account is enabled and in the right state, for example actually locked;
+   - reset links are rate-limited;
+   - the ticket asks for it and doesn't name another employee;
+   - the score is high enough.
+
+   Passing actions run and are then **verified** by a separate read. Otherwise they wait for a support person to **approve** or **reject** them.
+7. **Outcome.**
+   - Verified actions → the ticket is resolved, and the requester gets a comment and an email.
+   - A confident plan of requester steps → the steps are sent, and the requester confirms whether they worked.
+   - A vague ticket → one clarifying question; the AI runs again when the requester replies.
+   - Otherwise → **hand-off** to the least busy person in the same group, with a staff-only work note: the AI's problem interpretation, triage, critic score and reasons, actions tried, the unverified plan and its sources.
+
+   Reopening an AI-resolved ticket sends it to a person.
+
+The demo actions are **Unlock network account** and **Send password reset link**, against a simulated directory. Network accounts are separate from the portal sign-in, so a locked-out employee can still file a ticket. Reset links go only to the registered work address, work once, and expire. **Resolution notes contain no names or addresses**, because resolved tickets become searchable past incidents.
+
+**Execution trace.** Support staff get an **Execution trace** tab on every ticket the AI specialist worked. It shows every step in order, with what went in and what came out:
+- **Model calls** (triage, query rewriting, explorer, critic, research suggestions): the exact system prompt, prompt and raw reply, with model, size and timing.
+- **RAG searches**: the input; the ticket, rewritten and research queries; expansion terms; each pipeline stage with result counts and timings; every article and incident with its BM25 rank, vector rank, rerank score, relevance, recency and final score; why each was used or left out (superseded, same fix, held back); and the exact context sent to the model.
+- **Decisions and actions**: triage, routing, the critic's verdict and evidence, each research loop, every policy check, action results and verification, comments, work notes and the outcome.
+
+Each run has its own trace, approvals are added to the run they belong to, and each run's trace can be downloaded as JSON. Traces are stored in `agent-trace/` in the data folder. Employees can't see them: `/api/agent/...` is staff-only.
+
+**Tickets have two kinds of journal entry:**
+- **Comments** are visible to the requester: questions, steps, resolutions and replies.
+- **Work notes** are visible to support staff only.
+
+**Roles:**
+- **Employees** see only their own tickets, comments, network account and simulated inbox.
+- **Support staff** see every ticket, work notes, the AI's full reasoning, the approval controls, the dashboard and the directory.
+- **The IT admin** can also change settings, import data, and use document search.
+
+**Try it:**
+1. As priya.raman, load the sample tickets and articles.
+2. On **Directory**, click **Simulate lockout** for Oliver Brown.
+3. Sign in as **oliver.brown** and file "Locked out after too many password attempts".
+4. Watch the AI specialist panel on the ticket.
+5. Open **My account** to find the reset link.
+6. Sign back in as priya.raman and open the **Dashboard**: new, in-progress and resolved counts, opened vs resolved per day, open tickets by category and priority, and the AI specialist's outcomes and critic scores.
+
+On llama3.2:3b a run takes 15 to 30 seconds, plus about 15 seconds for each research loop. **Install the reranker** (Settings > Reranking): without it, relevance isn't calibrated, and the critic caps its confidence accordingly.
+
 ## Configuration
 
 Everything is on the Settings page, with an explanation beside each option, and is saved to `settings.json` in the data folder.
@@ -117,6 +171,7 @@ Everything is on the Settings page, with an explanation beside each option, and 
 | Text analysis | Language, stemming, stopwords | Reindex |
 | Vector index | HNSW M and build breadth, quantization | Reindex |
 | Ingestion | File types, exclusions, size limits, timeouts, parallelism, save interval | Next scan |
+| AI specialist | On/off, auto pickup, score thresholds, research loops, questions, per-action Automatic / Needs approval / Off, reset link limits, model | Next ticket |
 
 Each search result shows its BM25 rank, vector rank and rerank score, and a timing strip shows each pipeline stage, so you can see what a setting changed.
 
@@ -132,7 +187,7 @@ When index settings change, search keeps using the existing index, with the embe
 
 ## Privacy and security
 
-- The server listens on `127.0.0.1` only, and has no login.
+- The server listens on `127.0.0.1` only. Sign-in is a demo: one shared password, in-memory sessions (a restart signs everyone out), an HttpOnly SameSite=Strict cookie, and a one-minute lockout after 5 failed attempts. It is not production authentication.
 - It rejects requests with a foreign `Host` or `Origin` header, which blocks DNS rebinding and cross-site requests from other web pages.
 - Indexed HTML is served in a sandbox, so its scripts can't reach the API.
 - DJL's tokenizer library has built-in telemetry, which this app turns off in code.

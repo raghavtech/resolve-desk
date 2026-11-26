@@ -16,11 +16,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * The API has no login, so any web page open in the user's browser could otherwise try to reach it.
+ * Any web page open in the user's browser could otherwise try to reach the API, even with sign-in.
  * The Host check stops DNS rebinding, the Origin check stops cross-site POSTs, and the CSP stops a
  * prompt-injected answer from leaking document text through something like a remote image URL.
  */
 @Component
+@org.springframework.core.annotation.Order(1)
 public class LocalOnlyFilter extends OncePerRequestFilter {
     private static final String APP_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
             + "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";

@@ -1,8 +1,9 @@
 import { Component, OnDestroy, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
-  Api, CATEGORY_LABELS, Category, IncidentHit, STATE_LABELS, Ticket, TicketState, TicketStats, age, errorMessage,
+  Api, AuthStore, CATEGORY_LABELS, Category, IncidentHit, PRIORITY_LABELS, Priority, STATE_LABELS, Ticket, TicketState,
+  TicketStats, Triage, age, errorMessage,
 } from './api';
 
 @Component({
@@ -10,10 +11,10 @@ import {
   imports: [DatePipe, RouterLink],
   template: `
     <div class="page">
-      <h1>Service desk</h1>
+      <h1>{{ auth.staff() ? 'Tickets' : 'My tickets' }}</h1>
       <p class="muted lead">
-        File a ticket with IT, HR or customer service. Each new ticket is matched against past resolved incidents,
-        and recent fixes rank higher, so you see steps that still apply.
+        File a ticket with IT, HR or customer service. The AI specialist picks it up first: it checks knowledge
+        articles and recently resolved incidents, fixes what it safely can, and passes the rest to a person.
       </p>
 
       @if (error(); as e) {
@@ -24,6 +25,7 @@ import {
         <h2>New ticket</h2>
         <form class="ticket-form" (submit)="create($event)">
           <div class="seg" role="group" aria-label="Category">
+            <button type="button" [class.on]="category() === 'AUTO'" [attr.aria-pressed]="category() === 'AUTO'" (click)="setCategory('AUTO')" title="The resolver predicts the category">Let AI decide</button>
             @for (c of categories; track c) {
               <button type="button" [class.on]="category() === c" [attr.aria-pressed]="category() === c" (click)="setCategory(c)">{{ labels[c] }}</button>
             }
@@ -45,9 +47,6 @@ import {
               <input #lo type="text" maxlength="200" list="locations" placeholder="London, Remote…"
                      [value]="location()" (input)="location.set(lo.value); preview()" />
             </label>
-            <label class="stack">Your name <span class="muted">(optional)</span>
-              <input #rq type="text" maxlength="200" [value]="requester()" (input)="requester.set(rq.value)" />
-            </label>
           </div>
           <datalist id="products">
             @for (p of stats()?.products ?? []; track p) {
@@ -59,6 +58,21 @@ import {
               <option [value]="l"></option>
             }
           </datalist>
+
+          @if (triaging()) {
+            <p class="muted small">Predicting category and priority…</p>
+          } @else if (prediction(); as tr) {
+            <div class="triage" aria-live="polite">
+              <span class="muted">Predicted:</span>
+              <span class="tag">{{ labels[tr.category] }}</span>
+              <span class="tag plain">{{ tr.subCategory }}</span>
+              <span class="tag" [class.warn]="tr.priority === 'P1' || tr.priority === 'P2'">{{ tr.priority }} {{ priorityLabels[tr.priority] }}</span>
+              <span class="muted small" [title]="tr.reason">{{ tr.impact.toLowerCase() }} impact, {{ tr.urgency.toLowerCase() }} urgency · {{ tr.confidence }} confidence{{ tr.source === 'rules' ? ' (keyword rules)' : '' }}</span>
+              @if (category() !== 'AUTO' && category() !== tr.category) {
+                <button type="button" class="link" (click)="category.set(tr.category)">Use {{ labels[tr.category] }}</button>
+              }
+            </div>
+          }
 
           @if (related().length) {
             <div class="related" aria-live="polite">
@@ -79,7 +93,7 @@ import {
             <button type="submit" class="btn primary" [disabled]="!shortDescription().trim() || creating()">
               {{ creating() ? 'Submitting…' : 'Submit ticket' }}
             </button>
-            <span class="muted small">You'll see suggested resolution steps on the next screen.</span>
+            <span class="muted small">Filed as {{ auth.person()?.name }}. The AI specialist starts on it straight away.</span>
           </div>
         </form>
       </section>
@@ -88,6 +102,13 @@ import {
         <div class="card-head">
           <h2>Tickets <span class="muted num">{{ total() }}</span></h2>
           <div class="row">
+            @if (auth.staff()) {
+              <select #fa aria-label="Assignee filter" (change)="filterAssignee.set(fa.value); load()">
+                <option value="" [selected]="filterAssignee() === ''">Anyone</option>
+                <option value="me" [selected]="filterAssignee() === 'me'">Assigned to me</option>
+                <option value="ai" [selected]="filterAssignee() === 'ai'">AI specialist</option>
+              </select>
+            }
             <select #fc aria-label="Category filter" (change)="filterCategory.set(fc.value); load()">
               <option value="">All categories</option>
               @for (c of categories; track c) {
@@ -97,7 +118,7 @@ import {
             <select #fs aria-label="State filter" (change)="filterState.set(fs.value); load()">
               <option value="">All states</option>
               @for (s of states; track s) {
-                <option [value]="s">{{ stateLabels[s] }}</option>
+                <option [value]="s" [selected]="filterState() === s">{{ stateLabels[s] }}</option>
               }
             </select>
           </div>
@@ -105,14 +126,16 @@ import {
         @if (tickets().length) {
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Number</th><th>Category</th><th>Short description</th><th>State</th><th>Opened</th></tr></thead>
+              <thead><tr><th>Number</th><th>Category</th><th>Short description</th><th>Priority</th><th>State</th><th>Assigned to</th><th>Opened</th></tr></thead>
               <tbody>
                 @for (t of tickets(); track t.number) {
                   <tr>
                     <td><a [routerLink]="['/tickets', t.number]" class="num">{{ t.number }}</a></td>
-                    <td>{{ labels[t.category] }}</td>
-                    <td class="file-cell">{{ t.shortDescription }}</td>
+                    <td>{{ labels[t.category] }}@if (t.subCategory) {<div class="muted small">{{ t.subCategory }}</div>}</td>
+                    <td class="file-cell">{{ t.shortDescription }}@if (auth.staff() && t.requester) {<div class="muted small">{{ t.requester }}</div>}</td>
+                    <td>{{ t.priority ? t.priority + ' ' + priorityLabels[t.priority] : '–' }}</td>
                     <td><span class="tag" [class.warn]="!isDone(t)">{{ stateLabels[t.state] }}</span></td>
+                    <td>{{ assignee(t) }}@if (t.assignmentGroup) {<div class="muted small">{{ t.assignmentGroup }}</div>}</td>
                     <td class="num">{{ t.openedAt | date: 'mediumDate' }}</td>
                   </tr>
                 }
@@ -123,10 +146,11 @@ import {
             <div class="pager"><button type="button" class="link" (click)="more()">Show more</button></div>
           }
         } @else {
-          <p class="muted">No tickets yet. Submit one above, or load the sample tickets below.</p>
+          <p class="muted">No tickets yet. Submit one above{{ auth.admin() ? ', or load the sample tickets below' : '' }}.</p>
         }
       </section>
 
+      @if (auth.admin()) {
       <section class="card">
         <h2>Past incidents</h2>
         @if (stats(); as s) {
@@ -163,12 +187,16 @@ import {
           </div>
         }
       </section>
+      }
     </div>
   `,
 })
 export class TicketsPage implements OnDestroy {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  readonly auth = inject(AuthStore);
+  readonly priorityLabels = PRIORITY_LABELS;
 
   readonly categories: Category[] = ['IT', 'HR', 'CSM'];
   readonly states: TicketState[] = ['NEW', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'];
@@ -176,7 +204,11 @@ export class TicketsPage implements OnDestroy {
   readonly stateLabels = STATE_LABELS;
   readonly age = age;
 
-  readonly category = signal<Category>('IT');
+  readonly category = signal<Category | 'AUTO'>('AUTO');
+  readonly prediction = signal<Triage | null>(null);
+  readonly triaging = signal(false);
+  readonly filterAssignee = signal('');
+  private readonly names = new Map<string, string>([['AI0001', 'AI Specialist']]);
   readonly shortDescription = signal('');
   readonly description = signal('');
   readonly requester = signal('');
@@ -198,27 +230,73 @@ export class TicketsPage implements OnDestroy {
   readonly error = signal<string | null>(null);
 
   private previewTimer: ReturnType<typeof setTimeout> | undefined;
+  private triageTimer: ReturnType<typeof setTimeout> | undefined;
   private previewSeq = 0;
+  private triageSeq = 0;
 
   constructor() {
+    const q = this.route.snapshot.queryParamMap;
+    this.filterState.set(q.get('state') ?? '');
+    this.filterAssignee.set(q.get('assignedTo') ?? '');
+    void this.loadNames();
     void this.load();
   }
 
   ngOnDestroy() {
     clearTimeout(this.previewTimer);
+    clearTimeout(this.triageTimer);
+  }
+
+  private async loadNames() {
+    if (!(await this.auth.ensure()) || !this.auth.staff()) return;
+    try {
+      for (const r of (await this.api.org()).people) this.names.set(r.person.id, r.person.name);
+      this.tickets.update((t) => [...t]);
+    } catch {
+      // Ids show instead of names.
+    }
+  }
+
+  assignee(t: Ticket) {
+    if (!t.assignedTo) return t.assignmentGroup ? 'Unassigned' : '–';
+    return this.names.get(t.assignedTo) ?? (this.auth.staff() ? t.assignedTo : 'Support team');
+  }
+
+  /** The resolver's prediction, once typing pauses. It uses the model, so it waits longer than the incident preview. */
+  private triageSoon() {
+    clearTimeout(this.triageTimer);
+    const text = this.shortDescription().trim();
+    if (text.length < 12) {
+      this.prediction.set(null);
+      return;
+    }
+    this.triageTimer = setTimeout(async () => {
+      const seq = ++this.triageSeq;
+      this.triaging.set(true);
+      try {
+        const c = this.category();
+        const r = await this.api.triage(text, this.description().trim() || undefined, c === 'AUTO' ? undefined : c);
+        if (seq === this.triageSeq) this.prediction.set(r);
+      } catch {
+        if (seq === this.triageSeq) this.prediction.set(null);
+      } finally {
+        if (seq === this.triageSeq) this.triaging.set(false);
+      }
+    }, 1200);
   }
 
   isDone(t: Ticket) {
     return t.state === 'RESOLVED' || t.state === 'CLOSED';
   }
 
-  setCategory(c: Category) {
+  setCategory(c: Category | 'AUTO') {
     this.category.set(c);
     this.preview();
   }
 
   /** A quick lookup while typing: no LLM rewrite, so it answers in well under a second. */
   preview() {
+    this.triageSoon();
     clearTimeout(this.previewTimer);
     const text = this.shortDescription().trim();
     if (text.length < 8) {
@@ -228,8 +306,9 @@ export class TicketsPage implements OnDestroy {
     this.previewTimer = setTimeout(async () => {
       const seq = ++this.previewSeq;
       try {
+        const c = this.category() === 'AUTO' ? this.prediction()?.category : this.category();
         const r = await this.api.similarIncidents({
-          shortDescription: text, description: this.description().trim() || undefined, category: this.category(),
+          shortDescription: text, description: this.description().trim() || undefined, category: c,
           product: this.product().trim() || undefined, location: this.location().trim() || undefined,
           rewrite: false, expand: false, topK: 3,
         });
@@ -247,13 +326,18 @@ export class TicketsPage implements OnDestroy {
     this.creating.set(true);
     this.error.set(null);
     try {
+      const tr = this.prediction();
+      const c = this.category();
+      // The prediction is reused when it is for the category being filed, so the server needn't triage again.
+      const usePrediction = tr && (c === 'AUTO' || c === tr.category);
       const t = await this.api.createTicket({
-        category: this.category(),
+        category: c === 'AUTO' ? (tr?.category ?? 'AUTO') : c,
         shortDescription: this.shortDescription().trim(),
         description: this.description().trim() || undefined,
-        requester: this.requester().trim() || undefined,
         product: this.product().trim() || undefined,
         location: this.location().trim() || undefined,
+        subCategory: usePrediction ? tr.subCategory : undefined,
+        priority: usePrediction ? tr.priority : undefined,
       });
       await this.router.navigate(['/tickets', t.number], { state: { fresh: true } });
     } catch (err) {
@@ -266,7 +350,7 @@ export class TicketsPage implements OnDestroy {
   async load() {
     try {
       const [page, stats] = await Promise.all([
-        this.api.tickets(this.filterCategory(), this.filterState(), 0, 25),
+        this.api.myTickets(this.filterState(), this.filterAssignee(), this.filterCategory(), 0, 25),
         this.api.ticketStats(),
       ]);
       this.tickets.set(page.tickets);
@@ -278,7 +362,7 @@ export class TicketsPage implements OnDestroy {
   }
 
   async more() {
-    const page = await this.api.tickets(this.filterCategory(), this.filterState(), this.tickets().length, 25);
+    const page = await this.api.myTickets(this.filterState(), this.filterAssignee(), this.filterCategory(), this.tickets().length, 25);
     this.tickets.update((t) => [...t, ...page.tickets]);
   }
 

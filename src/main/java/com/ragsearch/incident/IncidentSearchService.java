@@ -249,6 +249,19 @@ public class IncidentSearchService {
             }
         }
 
+        // Extra queries, such as the gaps the AI specialist's critic asked to research, join the multi-query search.
+        if (q.extraQueries() != null && !q.extraQueries().isEmpty()) {
+            List<String> extra = new ArrayList<>();
+            for (String e : q.extraQueries()) {
+                String v = e == null ? "" : e.trim();
+                if (!v.isEmpty() && queries.stream().noneMatch(v::equalsIgnoreCase) && extra.size() < 12) {
+                    extra.add(v);
+                }
+            }
+            queries.addAll(extra);
+            trace.add(new SearchResult.Stage("Research queries", extra.size(), 0, String.join(" | ", extra)));
+        }
+
         // 2-4. Metadata filtering, multi-query hybrid retrieval and fusion, for each source.
         Map<String, List<float[]>> vectorCache = new HashMap<>();
         List<Candidate> incidents = List.of();

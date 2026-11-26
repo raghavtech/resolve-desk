@@ -52,6 +52,10 @@ public class IncidentIndex extends LuceneStore {
     static final String GROUP_KEY = "group_key";
     static final String PRODUCT_KEY = "product_key";
     static final String LOCATION_KEY = "location_key";
+    static final String SUBCATEGORY = "subcategory";
+    static final String PRIORITY = "priority";
+    static final String REQUESTER_ID = "requester_id";
+    static final String ASSIGNED_TO = "assigned_to";
     static final String OPENED = "opened";
     static final String RESOLVED = "resolved";
 
@@ -119,17 +123,19 @@ public class IncidentIndex extends LuceneStore {
         });
     }
 
+    /** Null fields match everything. */
+    public record Filter(Ticket.Category category, Ticket.State state, String requesterId, String assignedTo) {
+        public static final Filter ALL = new Filter(null, null, null, null);
+    }
+
     /** Newest first. Null filters match everything. */
     public Page list(Ticket.Category category, Ticket.State state, int offset, int limit) {
+        return list(new Filter(category, state, null, null), offset, limit);
+    }
+
+    public Page list(Filter f, int offset, int limit) {
         return withSearcher(new Page(0, List.of()), s -> {
-            BooleanQuery.Builder b = new BooleanQuery.Builder().add(new MatchAllDocsQuery(), BooleanClause.Occur.FILTER);
-            if (category != null) {
-                b.add(new TermQuery(new Term(CATEGORY, category.name())), BooleanClause.Occur.FILTER);
-            }
-            if (state != null) {
-                b.add(new TermQuery(new Term(STATE, state.name())), BooleanClause.Occur.FILTER);
-            }
-            Query q = b.build();
+            Query q = query(f);
             long total = s.count(q);
             if (total == 0) {
                 return new Page(0, List.of());
@@ -143,6 +149,32 @@ public class IncidentIndex extends LuceneStore {
             }
             return new Page(total, out);
         });
+    }
+
+    public long count(Filter f) {
+        return withSearcher(0L, s -> (long) s.count(query(f)));
+    }
+
+    /** Every ticket, for the dashboard. Fine for a demo-sized desk; a large one would aggregate in the index. */
+    public List<Ticket> all() {
+        return list(Filter.ALL, 0, Math.max(1, (int) Math.min(Integer.MAX_VALUE - 1, count(Filter.ALL)))).tickets();
+    }
+
+    private static Query query(Filter f) {
+        BooleanQuery.Builder b = new BooleanQuery.Builder().add(new MatchAllDocsQuery(), BooleanClause.Occur.FILTER);
+        if (f.category() != null) {
+            b.add(new TermQuery(new Term(CATEGORY, f.category().name())), BooleanClause.Occur.FILTER);
+        }
+        if (f.state() != null) {
+            b.add(new TermQuery(new Term(STATE, f.state().name())), BooleanClause.Occur.FILTER);
+        }
+        if (f.requesterId() != null) {
+            b.add(new TermQuery(new Term(REQUESTER_ID, f.requesterId())), BooleanClause.Occur.FILTER);
+        }
+        if (f.assignedTo() != null) {
+            b.add(new TermQuery(new Term(ASSIGNED_TO, f.assignedTo())), BooleanClause.Occur.FILTER);
+        }
+        return b.build();
     }
 
     public Stats stats() {
@@ -206,6 +238,18 @@ public class IncidentIndex extends LuceneStore {
         if (t.requester() != null) {
             d.add(new StoredField(REQUESTER, t.requester()));
         }
+        if (t.subCategory() != null) {
+            d.add(new StoredField(SUBCATEGORY, t.subCategory()));
+        }
+        if (t.priority() != null) {
+            d.add(new StringField(PRIORITY, t.priority().name(), Field.Store.YES));
+        }
+        if (t.requesterId() != null) {
+            d.add(new StringField(REQUESTER_ID, t.requesterId(), Field.Store.YES));
+        }
+        if (t.assignedTo() != null) {
+            d.add(new StringField(ASSIGNED_TO, t.assignedTo(), Field.Store.YES));
+        }
         d.add(new LongField(OPENED, t.openedAt().toEpochMilli(), Field.Store.YES));
         if (t.resolvedAt() != null) {
             d.add(new LongField(RESOLVED, t.resolvedAt().toEpochMilli(), Field.Store.YES));
@@ -220,6 +264,8 @@ public class IncidentIndex extends LuceneStore {
                 d.get(SHORT), d.get(DESCRIPTION), d.get(RESOLUTION), d.get(GROUP), d.get(PRODUCT), d.get(LOCATION),
                 d.get(REQUESTER),
                 Instant.ofEpochMilli(d.getField(OPENED).numericValue().longValue()),
-                resolved == null ? null : Instant.ofEpochMilli(resolved.numericValue().longValue()));
+                resolved == null ? null : Instant.ofEpochMilli(resolved.numericValue().longValue()),
+                d.get(SUBCATEGORY), d.get(PRIORITY) == null ? null : Ticket.Priority.valueOf(d.get(PRIORITY)),
+                d.get(REQUESTER_ID), d.get(ASSIGNED_TO));
     }
 }

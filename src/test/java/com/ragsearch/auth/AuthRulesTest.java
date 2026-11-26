@@ -1,0 +1,72 @@
+package com.ragsearch.auth;
+
+import com.ragsearch.config.SettingsService;
+import com.ragsearch.org.Directory;
+import com.ragsearch.org.Person;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class AuthRulesTest {
+    @TempDir Path temp;
+
+    @Test
+    void eachPathNeedsTheRightRole() {
+        assertThat(AuthFilter.required("POST", "/api/auth/login")).isNull();
+        assertThat(AuthFilter.required("GET", "/api/status")).isNull();
+        assertThat(AuthFilter.required("GET", "/index.html")).isNull();
+
+        assertThat(AuthFilter.required("GET", "/api/tickets")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/tickets")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("GET", "/api/tickets/INC0010001")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/comments")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/confirm")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/me/account/simulate-lockout")).isEqualTo(Person.Role.EMPLOYEE);
+
+        assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/resolve")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/assign")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("POST", "/api/tickets/suggest")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("POST", "/api/agent/INC0010001/approve")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("GET", "/api/dashboard")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("GET", "/api/agent/INC0010001/trace")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("POST", "/api/org/accounts/E2011/lock")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("PUT", "/api/kb/KB0010001")).isEqualTo(Person.Role.AGENT);
+
+        assertThat(AuthFilter.required("DELETE", "/api/tickets")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("POST", "/api/tickets/import/sample")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("PUT", "/api/settings")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("POST", "/api/search")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("POST", "/api/ingest/start")).isEqualTo(Person.Role.ADMIN);
+    }
+
+    @Test
+    void rolesNest() {
+        Person employee = new Person("E1", "A B", "", "", "", Person.Role.EMPLOYEE, null, java.util.List.of(), "a.b", "a@b");
+        Person agent = new Person("E2", "C D", "", "", "", Person.Role.AGENT, null, java.util.List.of(), "c.d", "c@d");
+        Person admin = new Person("E3", "E F", "", "", "", Person.Role.ADMIN, null, java.util.List.of(), "e.f", "e@f");
+        assertThat(AuthFilter.allowed(employee, Person.Role.AGENT)).isFalse();
+        assertThat(AuthFilter.allowed(agent, Person.Role.AGENT)).isTrue();
+        assertThat(AuthFilter.allowed(agent, Person.Role.ADMIN)).isFalse();
+        assertThat(AuthFilter.allowed(admin, Person.Role.ADMIN)).isTrue();
+    }
+
+    @Test
+    void signsInWithTheSharedPasswordAndThrottlesGuessing() throws Exception {
+        Directory directory = new Directory(new SettingsService(temp.toString()));
+        Sessions sessions = new Sessions(directory, "acme123");
+        String token = sessions.login("maya.singh", "acme123");
+        assertThat(sessions.get(token).id()).isEqualTo("E2011");
+        assertThat(sessions.get("nope")).isNull();
+        assertThatThrownBy(() -> sessions.login("ai.specialist", "acme123")).hasMessageContaining("Wrong");
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> sessions.login("alex.johnson", "guess")).hasMessageContaining("Wrong");
+        }
+        assertThatThrownBy(() -> sessions.login("alex.johnson", "acme123")).hasMessageContaining("Too many");
+        sessions.logout(token);
+        assertThat(sessions.get(token)).isNull();
+    }
+}

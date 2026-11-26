@@ -130,7 +130,193 @@ export interface Ticket {
   requester: string | null;
   openedAt: string;
   resolvedAt: string | null;
+  subCategory: string | null;
+  priority: Priority | null;
+  requesterId: string | null;
+  assignedTo: string | null;
 }
+
+export type Priority = 'P1' | 'P2' | 'P3' | 'P4';
+export const PRIORITY_LABELS: Record<Priority, string> = { P1: 'Critical', P2: 'High', P3: 'Moderate', P4: 'Low' };
+export type Role = 'EMPLOYEE' | 'AGENT' | 'ADMIN' | 'AI';
+
+export interface Person {
+  id: string;
+  name: string;
+  title: string;
+  department: string;
+  location: string;
+  role: Role;
+  manager: string | null;
+  groups: string[];
+  username: string;
+  email: string;
+}
+
+export interface Me {
+  person: Person;
+  company: string;
+  staff: boolean;
+  admin: boolean;
+}
+
+export interface NetworkAccount {
+  enabled: boolean;
+  locked: boolean;
+  failedAttempts: number;
+  lockedAt: string | null;
+  passwordLastSet: string | null;
+  unlockedAt: string | null;
+  unlockedBy: string | null;
+}
+
+export interface InboxMessage {
+  id: string;
+  to: string;
+  from: string;
+  subject: string;
+  body: string;
+  at: string;
+  resetToken: string | null;
+  ticket: string | null;
+}
+
+export interface Triage {
+  category: Category;
+  subCategory: string;
+  priority: Priority;
+  priorityLabel: string;
+  impact: 'INDIVIDUAL' | 'TEAM' | 'ORGANIZATION';
+  urgency: 'LOW' | 'MEDIUM' | 'HIGH';
+  confidence: 'high' | 'medium' | 'low';
+  reason: string;
+  source: 'llm' | 'rules';
+  categoryVotes: Record<string, number>;
+  neighbours: string[];
+}
+
+export interface JournalEntry {
+  id: string;
+  ticket: string;
+  kind: 'COMMENT' | 'WORK_NOTE';
+  authorId: string;
+  authorName: string;
+  authorRole: Role;
+  text: string;
+  tag: string | null;
+  at: string;
+}
+
+export type RunStatus = 'RUNNING' | 'AWAITING_APPROVAL' | 'AWAITING_REQUESTER' | 'RESOLVED' | 'HANDED_OFF' | 'FAILED' | 'CONTINUED';
+export type ActionStatus = 'PENDING_APPROVAL' | 'VERIFIED' | 'UNVERIFIED' | 'FAILED' | 'SKIPPED' | 'BLOCKED' | 'REJECTED';
+export type AgentRole = 'RESOLVER' | 'EXPLORER' | 'CRITIC' | 'REMEDIATION';
+
+export interface PlanStep {
+  type: 'ACTION' | 'USER' | 'AGENT';
+  text: string;
+  action: string | null;
+  cites: string[];
+}
+
+export interface AgentRun {
+  id: string;
+  ticket: string;
+  status: RunStatus;
+  trigger: string;
+  startedAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  triage: Triage | null;
+  sources: { articles: string[]; incidents: string[]; coveredBy: string | null; millis: number } | null;
+  plan: { interpretation: string; summary: string; question: string | null; steps: PlanStep[]; source: string; unknownCites: string[] } | null;
+  revisions: number;
+  research: { loop: number; queries: string[]; newSources: number; score: number }[];
+  critique: {
+    score: number;
+    evidenceCap: number;
+    llmScore: number | null;
+    signals: { name: string; ok: boolean; detail: string; cap: number | null }[];
+    issues: string[];
+    strengths: string[];
+    gaps: string[];
+    searchFor: string[];
+  } | null;
+  actions: {
+    action: string;
+    label: string;
+    decision: 'AUTO' | 'APPROVAL' | 'SKIP' | 'BLOCKED';
+    checks: { name: string; ok: boolean; detail: string }[];
+    reason: string;
+    status: ActionStatus;
+    detail: string | null;
+    verification: string | null;
+    decidedBy: string | null;
+    at: string;
+  }[];
+  steps: { role: AgentRole; title: string; detail?: string; at: string; millis?: number }[];
+  handoff: { group: string; assigneeId: string | null; assigneeName: string | null; reason: string } | null;
+  awaitingReply: boolean;
+  error: string | null;
+}
+
+export interface OrgView {
+  company: string;
+  domain: string;
+  departments: { id: string; name: string; head: string }[];
+  groups: { name: string; category: Category; description: string; members: string[]; includesAi: boolean }[];
+  people: { person: Person; account: NetworkAccount | null; openAssigned: number }[];
+}
+
+export interface Dashboard {
+  counts: Record<'NEW' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | 'OPEN' | 'DONE' | 'TOTAL', number>;
+  byCategory: { key: Category; label: string; newCount: number; inProgress: number; resolved: number }[];
+  openByPriority: Record<Priority | 'NONE', number>;
+  openByGroup: Record<string, number>;
+  openByAssignee: Record<string, number>;
+  daily: { date: string; opened: number; resolved: number }[];
+  oldestOpen: Ticket[];
+  ai: {
+    tickets: number;
+    byStatus: Record<RunStatus, number>;
+    resolvedByAi: number;
+    resolutionRate: number | null;
+    averageScore: number | null;
+    scores: Record<string, number>;
+    actions: Record<string, number>;
+    recent: { ticket: string; shortDescription: string | null; status: RunStatus; score: number | null; at: string; handedTo: string | null }[];
+  };
+}
+
+export type TraceKind = 'LLM' | 'SEARCH' | 'DECISION' | 'ACTION' | 'NOTE';
+
+export interface TraceEntry {
+  seq: number;
+  stage: string;
+  kind: TraceKind;
+  title: string;
+  summary: string | null;
+  at: string;
+  millis: number;
+  data: Record<string, any>;
+}
+
+export interface AgentTrace {
+  runId: string;
+  ticket: string;
+  trigger: string | null;
+  startedAt: string;
+  entries: TraceEntry[];
+}
+
+export const RUN_STATUS_LABELS: Record<RunStatus, string> = {
+  RUNNING: 'Working on it',
+  AWAITING_APPROVAL: 'Waiting for approval',
+  AWAITING_REQUESTER: 'Waiting for the requester',
+  RESOLVED: 'Resolved by AI',
+  HANDED_OFF: 'Handed off to a person',
+  FAILED: 'Failed',
+  CONTINUED: 'Continued in a newer run',
+};
 
 export interface TicketStats {
   total: number;
@@ -381,6 +567,92 @@ export class Api {
   ticket(number: string) {
     return firstValueFrom(this.http.get<Ticket>(`/api/tickets/${encodeURIComponent(number)}`));
   }
+  myTickets(state: string, assignedTo: string, category: string, offset: number, limit: number) {
+    const params: Record<string, string | number> = { offset, limit };
+    if (category) params['category'] = category;
+    if (state) params['state'] = state;
+    if (assignedTo) params['assignedTo'] = assignedTo;
+    return firstValueFrom(this.http.get<{ total: number; tickets: Ticket[] }>('/api/tickets', { params }));
+  }
+
+  // ---- Sign-in ----
+  login(username: string, password: string) {
+    return firstValueFrom(this.http.post<Me>('/api/auth/login', { username, password }));
+  }
+  logout() {
+    return firstValueFrom(this.http.post<unknown>('/api/auth/logout', null));
+  }
+  me() {
+    return firstValueFrom(this.http.get<Me>('/api/auth/me'));
+  }
+  demoAccounts() {
+    return firstValueFrom(this.http.get<{ username: string; name: string; title: string; role: Role }[]>('/api/auth/demo-accounts'));
+  }
+
+  // ---- The signed-in person's account and inbox ----
+  myAccount() {
+    return firstValueFrom(this.http.get<NetworkAccount>('/api/me/account'));
+  }
+  simulateLockout() {
+    return firstValueFrom(this.http.post<NetworkAccount>('/api/me/account/simulate-lockout', null));
+  }
+  inbox(all = false) {
+    return firstValueFrom(this.http.get<InboxMessage[]>(`/api/me/inbox?all=${all}`));
+  }
+  resetLink(token: string) {
+    return firstValueFrom(this.http.get<{ valid: boolean; used: boolean; expiresAt: string | null; mine: boolean }>(`/api/me/reset/${encodeURIComponent(token)}`));
+  }
+  completeReset(token: string, password: string) {
+    return firstValueFrom(this.http.post<NetworkAccount>(`/api/me/reset/${encodeURIComponent(token)}`, { password }));
+  }
+
+  // ---- Triage, journal and the AI specialist ----
+  triage(shortDescription: string, description?: string, category?: string) {
+    return firstValueFrom(this.http.post<Triage>('/api/tickets/triage', { shortDescription, description, category }));
+  }
+  journal(number: string) {
+    return firstValueFrom(this.http.get<JournalEntry[]>(`/api/tickets/${encodeURIComponent(number)}/journal`));
+  }
+  addJournal(number: string, text: string, kind: 'COMMENT' | 'WORK_NOTE') {
+    return firstValueFrom(this.http.post<JournalEntry>(`/api/tickets/${encodeURIComponent(number)}/comments`, { text, kind }));
+  }
+  agentRun(number: string) {
+    return firstValueFrom(this.http.get<{ busy: boolean; run: AgentRun | null; history?: number }>(`/api/tickets/${encodeURIComponent(number)}/agent`));
+  }
+  confirmFix(number: string, fixed: boolean) {
+    return firstValueFrom(this.http.post<AgentRun>(`/api/tickets/${encodeURIComponent(number)}/confirm`, { fixed }));
+  }
+  assignTicket(number: string, assignee: string | null, group?: string) {
+    return firstValueFrom(this.http.post<Ticket>(`/api/tickets/${encodeURIComponent(number)}/assign`, { assignee, group }));
+  }
+  approveActions(number: string) {
+    return firstValueFrom(this.http.post<AgentRun>(`/api/agent/${encodeURIComponent(number)}/approve`, null));
+  }
+  rejectActions(number: string, reason: string) {
+    return firstValueFrom(this.http.post<AgentRun>(`/api/agent/${encodeURIComponent(number)}/reject`, { reason }));
+  }
+  agentTrace(number: string) {
+    return firstValueFrom(this.http.get<AgentTrace[]>(`/api/agent/${encodeURIComponent(number)}/trace`));
+  }
+  approvals() {
+    return firstValueFrom(this.http.get<AgentRun[]>('/api/agent/approvals'));
+  }
+  dashboard(days = 14) {
+    return firstValueFrom(this.http.get<Dashboard>(`/api/dashboard?days=${days}`));
+  }
+  org() {
+    return firstValueFrom(this.http.get<OrgView>('/api/org'));
+  }
+  lockAccount(id: string) {
+    return firstValueFrom(this.http.post<NetworkAccount>(`/api/org/accounts/${encodeURIComponent(id)}/lock`, null));
+  }
+  unlockAccount(id: string) {
+    return firstValueFrom(this.http.post<NetworkAccount>(`/api/org/accounts/${encodeURIComponent(id)}/unlock`, null));
+  }
+  resetDirectory() {
+    return firstValueFrom(this.http.post<unknown>('/api/org/reset', null));
+  }
+
   createTicket(t: {
     category: string;
     shortDescription: string;
@@ -388,6 +660,8 @@ export class Api {
     requester?: string;
     product?: string;
     location?: string;
+    subCategory?: string;
+    priority?: string;
   }) {
     return firstValueFrom(this.http.post<Ticket>('/api/tickets', t));
   }
@@ -471,6 +745,9 @@ export class Api {
       body: JSON.stringify(body),
       signal,
     });
+    if (res.status === 401) {
+      location.hash = '#/login';
+    }
     if (!res.ok || !res.body) {
       const err = await res.json().catch(() => null);
       throw new Error(err?.error ?? `The server returned HTTP ${res.status}.`);
@@ -494,6 +771,32 @@ export class Api {
         if (data.length) on(event, JSON.parse(data.join('\n')));
       }
     }
+  }
+}
+
+/** Who is signed in. Null until checked; then a Me, or false when nobody is. */
+@Injectable({ providedIn: 'root' })
+export class AuthStore {
+  private readonly api = inject(Api);
+  readonly me = signal<Me | null | false>(null);
+  readonly person = computed(() => (this.me() || null)?.person ?? null);
+  readonly staff = computed(() => !!(this.me() || null)?.staff);
+  readonly admin = computed(() => !!(this.me() || null)?.admin);
+  private checking: Promise<Me | false> | null = null;
+
+  /** Resolves once the session is known, asking the server at most once at a time. */
+  ensure(): Promise<Me | false> {
+    const m = this.me();
+    if (m !== null) return Promise.resolve(m);
+    this.checking ??= this.api.me().then(
+      (me) => (this.me.set(me), me),
+      () => (this.me.set(false), false as const),
+    ).finally(() => (this.checking = null));
+    return this.checking;
+  }
+
+  set(me: Me | false) {
+    this.me.set(me);
   }
 }
 
