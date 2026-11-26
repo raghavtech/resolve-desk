@@ -1,0 +1,34 @@
+server:
+  # No authentication: the API can read your indexed documents, so it only listens on this machine.
+  address: 127.0.0.1
+  port: 8484
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,application/javascript,application/json
+
+spring:
+  application:
+    name: ragsearch
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+  mvc:
+    async:
+      request-timeout: -1
+  threads:
+    virtual:
+      enabled: false
+
+ragsearch:
+  data-dir: ${user.home}/.ragsearch
+  allowed-hosts: localhost,127.0.0.1,[::1]
+
+logging:
+  level:
+    root: INFO
+    # PDFBox and POI log every odd font or malformed table, which floods the console on large corpora.
+    org.apache.pdfbox: ERROR
+    org.apache.fontbox: ERROR
+    org.apache.poi: ERROR
+    org.apache.tika: ERROR
