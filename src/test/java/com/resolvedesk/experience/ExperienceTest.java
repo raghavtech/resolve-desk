@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ExperienceTest {
     @TempDir
@@ -206,6 +207,46 @@ class ExperienceTest {
         index.upsert(List.of(new Ticket("INC10", Ticket.Category.IT, Ticket.State.NEW, "VPN not connecting", null,
                 null, null, "VPN", null, null, now, null, null, null, "emp-10", null)));
         assertThat(experience.recognise(index.get("INC10")).playbookId()).isNull();
+    }
+
+    @Test
+    void aPersonsEditSurvivesConsolidationUntilReset() {
+        history();
+        experience.learnFromHistory();
+        experience.consolidate();
+        Playbook vpn = experience.overview().playbooks().stream().filter(p -> p.successes == 4).findFirst().orElseThrow();
+        List<Playbook.Step> steps = List.of(new Playbook.Step("USER", "Install GlobalProtect from Company Portal."),
+                new Playbook.Step("user", "Sign in to the portal gp.acme.example with Okta."));
+
+        Playbook edited = experience.edit(vpn.id, new ExperienceService.Edit("VPN won't connect on a new laptop", "",
+                steps, List.of()), "Sofia");
+        assertThat(edited.editedBy).isEqualTo("Sofia");
+        assertThat(edited.steps).extracting(Playbook.Step::type).containsExactly("USER", "USER");
+
+        // A new confirmed fix would normally rewrite the steps; the person's version stays, the record still updates.
+        index.upsert(List.of(resolved("INC30", "VPN spins after laptop swap", "Installed GlobalProtect.", 1)));
+        experience.resolved("INC30", true);
+        experience.consolidate();
+        Playbook after = experience.playbook(vpn.id);
+        assertThat(after.successes).isEqualTo(5);
+        assertThat(after.title).isEqualTo("VPN won't connect on a new laptop");
+        assertThat(after.steps).isEqualTo(edited.steps);
+
+        // Personal details, unknown actions and empty steps are refused.
+        assertThatThrownBy(() -> experience.edit(vpn.id, new ExperienceService.Edit("VPN", "", List.of(
+                new Playbook.Step("USER", "Email sofia.garcia@acme.example for the installer.")), List.of()), "Sofia"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("personal details");
+        assertThatThrownBy(() -> experience.edit(vpn.id, new ExperienceService.Edit("VPN", "", steps,
+                List.of("grant_admin_rights")), "Sofia")).hasMessageContaining("isn't an action");
+        assertThatThrownBy(() -> experience.edit(vpn.id, new ExperienceService.Edit("VPN", "", List.of(), List.of()), "Sofia"))
+                .hasMessageContaining("at least one step");
+
+        // Reset: the steps are written from the fixes again.
+        experience.resetEdit(vpn.id);
+        experience.consolidate();
+        Playbook reset = experience.playbook(vpn.id);
+        assertThat(reset.editedBy).isNull();
+        assertThat(reset.title).isNotEqualTo("VPN won't connect on a new laptop");
     }
 
     @Test

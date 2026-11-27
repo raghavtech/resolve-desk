@@ -7,6 +7,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -56,6 +58,18 @@ public class PlaybookController {
     @DeleteMapping("/{id}/approve")
     public Playbook revoke(@PathVariable String id) {
         return experience.revokeApproval(id);
+    }
+
+    /** A person's version of the title, summary, steps and actions. Consolidation won't rewrite them after this. */
+    @PutMapping("/{id}")
+    public Playbook edit(@PathVariable String id, @RequestBody ExperienceService.Edit edit) {
+        return experience.edit(id, edit, CurrentUser.get().name());
+    }
+
+    /** Back to the steps and actions learned from the fixes. */
+    @DeleteMapping("/{id}/edit")
+    public Playbook resetEdit(@PathVariable String id) {
+        return experience.resetEdit(id);
     }
 
     @PostMapping("/{id}/retire")

@@ -570,7 +570,7 @@ public class ExperienceService {
         int distilled = 0;
         String model = cfg.distillWithModel ? agentModel() : null;
         for (Playbook p : toDistill) {
-            if (p.status != Playbook.Status.ACTIVE) {
+            if (p.status != Playbook.Status.ACTIVE || p.editedBy != null) {
                 continue;
             }
             List<Lesson> successes = lessons.stream().filter(l -> p.id.equals(l.playbookId) && l.verdict.success()).toList();
@@ -613,6 +613,17 @@ public class ExperienceService {
                     p.approvedAt = c.approvedAt;
                     p.reviewReason = c.reviewReason;
                     p.reviewSince = c.reviewSince;
+                    if (c.editedBy != null || p.editedBy != null) {
+                        // An edit, or a reset of one, made while this ran.
+                        p.editedBy = c.editedBy;
+                        p.editedAt = c.editedAt;
+                        p.title = c.title;
+                        p.summary = c.summary;
+                        p.steps = c.steps;
+                        p.actions = c.actions;
+                        p.distilledBy = c.distilledBy;
+                        p.distilledFrom = c.distilledFrom;
+                    }
                     if (c.status == Playbook.Status.RETIRED) {
                         p.status = Playbook.Status.RETIRED;
                         p.statusReason = c.statusReason;
@@ -697,8 +708,10 @@ public class ExperienceService {
         List<Lesson> own = successes.stream().filter(l -> l.by == Lesson.By.AI && !l.fromHistory).toList();
         Map<String, Long> ran = own.stream().flatMap(l -> l.actions.stream().distinct())
                 .collect(Collectors.groupingBy(a -> a, LinkedHashMap::new, Collectors.counting()));
-        p.actions = new ArrayList<>(ran.entrySet().stream().filter(e -> e.getValue() * 2 >= own.size())
-                .map(Map.Entry::getKey).toList());
+        if (p.editedBy == null) {
+            p.actions = new ArrayList<>(ran.entrySet().stream().filter(e -> e.getValue() * 2 >= own.size())
+                    .map(Map.Entry::getKey).toList());
+        }
         if (p.title == null) {
             p.title = Distiller.rules(successes.isEmpty() ? g.members : successes).title();
         }
@@ -992,6 +1005,87 @@ public class ExperienceService {
             save();
         }
         return sc;
+    }
+
+    /** A person's version of a playbook's wording and fix. */
+    public record Edit(String title, String summary, List<Playbook.Step> steps, List<String> actions) {}
+
+    /**
+     * Replaces the playbook's title, summary, steps and actions with a person's version. Steps go to every requester
+     * the playbook matches, so personal details are refused rather than masked.
+     */
+    public synchronized Playbook edit(String id, Edit e, String by) {
+        Playbook p = require(id);
+        if (e.steps() == null || e.steps().isEmpty()) {
+            throw new IllegalArgumentException("A playbook needs at least one step.");
+        }
+        if (e.steps().size() > 10) {
+            throw new IllegalArgumentException("A playbook can have at most 10 steps.");
+        }
+        String title = e.title() == null ? "" : e.title().trim();
+        if (title.isEmpty() || title.length() > 120) {
+            throw new IllegalArgumentException("The title must be 1 to 120 characters.");
+        }
+        String summary = e.summary() == null ? "" : e.summary().trim();
+        if (summary.length() > 400) {
+            throw new IllegalArgumentException("The summary can be at most 400 characters.");
+        }
+        AppSettings.Privacy privacy = settings.get().privacy;
+        checkPersonal("The title", title, privacy);
+        checkPersonal("The summary", summary, privacy);
+        List<Playbook.Step> steps = new ArrayList<>();
+        for (int i = 0; i < e.steps().size(); i++) {
+            Playbook.Step s = e.steps().get(i);
+            String text = s == null || s.text() == null ? "" : s.text().trim();
+            if (text.isEmpty() || text.length() > 400) {
+                throw new IllegalArgumentException("Step " + (i + 1) + " must be 1 to 400 characters.");
+            }
+            String type = s.type() == null ? "" : s.type().trim().toUpperCase(Locale.ROOT);
+            if (!type.equals("USER") && !type.equals("STAFF")) {
+                throw new IllegalArgumentException("Step " + (i + 1) + " must be done by the requester (USER) or staff (STAFF).");
+            }
+            checkPersonal("Step " + (i + 1), text, privacy);
+            steps.add(new Playbook.Step(type, text));
+        }
+        List<String> actions = new ArrayList<>();
+        for (String a : e.actions() == null ? List.<String>of() : e.actions()) {
+            Action action = Action.byId(a);
+            if (action == null || !action.appliesTo(Ticket.Category.valueOf(p.category))) {
+                throw new IllegalArgumentException("\"" + a + "\" isn't an action for " + p.category + " tickets.");
+            }
+            if (!actions.contains(action.id)) {
+                actions.add(action.id);
+            }
+        }
+        p.title = title;
+        p.summary = summary;
+        p.steps = steps;
+        p.actions = actions;
+        p.editedBy = by;
+        p.editedAt = clock.get();
+        p.distilledBy = "person";
+        p.updatedAt = clock.get();
+        save();
+        return copy(List.of(p), Playbook.class).get(0);
+    }
+
+    /** Drops a person's edit: the next consolidation writes the steps and actions from the fixes again. */
+    public synchronized Playbook resetEdit(String id) {
+        Playbook p = require(id);
+        p.editedBy = null;
+        p.editedAt = null;
+        p.distilledFrom = new ArrayList<>();
+        save();
+        consolidateAsync();
+        return copy(List.of(p), Playbook.class).get(0);
+    }
+
+    private void checkPersonal(String what, String text, AppSettings.Privacy privacy) {
+        PiiRedactor.Result r = redactor.redact(text, privacy, Set.of());
+        if (r.total() > 0) {
+            throw new IllegalArgumentException(what + " contains personal details (" + String.join(", ", r.counts().keySet())
+                    + "). Playbooks are shown to every requester they match, so leave them out.");
+        }
     }
 
     /** Shared words over the smaller set's size. */

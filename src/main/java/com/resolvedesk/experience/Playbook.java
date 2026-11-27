@@ -57,6 +57,12 @@ public class Playbook {
     public List<String> sources = new ArrayList<>();
     /** Automated actions the AI ran in at least half of its own successful fixes, by action id. */
     public List<String> actions = new ArrayList<>();
+    /**
+     * A person edited the steps or actions. From then on consolidation keeps updating the record but never rewrites
+     * them, until someone resets the playbook to its learned steps.
+     */
+    public String editedBy;
+    public Instant editedAt;
     /** A spot check disagreed with it: held at Assisted until a person approves it again. */
     public String reviewReason;
     public Instant reviewSince;
