@@ -55,6 +55,11 @@ public class Playbook {
     public Neighbour neighbour;
     public List<Step> steps = new ArrayList<>();
     public List<String> sources = new ArrayList<>();
+    /** Automated actions the AI ran in at least half of its own successful fixes, by action id. */
+    public List<String> actions = new ArrayList<>();
+    /** A spot check disagreed with it: held at Assisted until a person approves it again. */
+    public String reviewReason;
+    public Instant reviewSince;
     public List<String> lessonIds = new ArrayList<>();
     /** The successful lessons the steps were written from. They're rewritten when this set changes. */
     public List<String> distilledFrom = new ArrayList<>();

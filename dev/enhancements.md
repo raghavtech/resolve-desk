@@ -28,9 +28,12 @@ experience the way a person does, so repeat issues stop costing a full research 
 - **Done (step 3):** an Assisted match searches without query rewriting, plans from the playbook's steps and skips
   research loops; a plan that still scores below the automatic level falls back to research without the hint. Each
   run counts its model calls, and the Playbooks page shows runs solved with a playbook and how they turned out.
-- **Then (step 4):** Reflex: the fast path skips search and the critic; 10% spot checks run the full pipeline in the
-  background and demote playbooks that disagree.
-- **Then (step 5):** evaluation metrics (fast-path rate, model calls per ticket, wrong-recognition rate, quality
+- **Done (step 4):** Reflex applies the playbook's learned actions and steps with no search, planning or critic;
+  10% of Reflex runs are spot-checked against the full pipeline, and a disagreement holds the playbook at Assisted
+  until a person approves it again.
+- **Open:** let staff edit a playbook's steps and who does each one. A small model mislabels requester steps as staff
+  steps, which sends them to a work note instead of the requester.
+- **Next (step 5):** evaluation metrics (fast-path rate, model calls per ticket, wrong-recognition rate, quality
   parity), a playbooks ablation, and a learning-curve replay.
 
 This also covers most of the resolution feedback loop above: lessons carry each fix's sources and verdict.

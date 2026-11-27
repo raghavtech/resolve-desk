@@ -130,6 +130,11 @@ public class AppSettings {
          * skips research loops. Off is shadow mode: the recognition is only recorded and every ticket runs in full.
          */
         public boolean act = true;
+        /**
+         * Share of Reflex runs that also run the full pipeline afterwards, without touching the ticket. A playbook
+         * whose spot check disagrees is held at Assisted until a person reviews it.
+         */
+        @DecimalMin("0") @DecimalMax("1") public double spotCheckRate = 0.1;
         /** A resolution not reopened within this many days counts as a fix that held. */
         @Min(1) @Max(90) public int holdDays = 7;
         /** Cosine similarity of problem embeddings from which two tickets count as the same problem. */

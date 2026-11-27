@@ -28,6 +28,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -75,6 +76,8 @@ public class ExperienceService {
         public Map<String, Recognition> shadow = new LinkedHashMap<>();
         /** Runs that acted on a playbook, per ticket. */
         public Map<String, Use> uses = new LinkedHashMap<>();
+        /** Reflex runs checked against the full pipeline, per ticket. */
+        public Map<String, SpotCheck> spotChecks = new LinkedHashMap<>();
         public int nextNumber = 1;
         public int sinceConsolidation;
         public Consolidation lastRun;
@@ -111,7 +114,16 @@ public class ExperienceService {
      */
     public record Acted(int runs, int fellBack, int judged, int succeeded, Double successRate) {}
 
-    public record Overview(Stats stats, Shadow shadow, Acted acted, List<Playbook> playbooks, Consolidation lastRun,
+    /**
+     * A Reflex run compared with what the full pipeline would have done.
+     *
+     * @param inconclusive the full pipeline found no confident plan, so there was nothing to compare
+     */
+    public record SpotCheck(String playbookId, boolean agreed, boolean inconclusive, String detail, Instant at) {}
+
+    public record Spot(int checked, int agreed, int disagreed, int inconclusive) {}
+
+    public record Overview(Stats stats, Shadow shadow, Acted acted, Spot spot, List<Playbook> playbooks, Consolidation lastRun,
                            boolean consolidating, AppSettings.Playbooks settings) {}
 
     public record Detail(Playbook playbook, List<Lesson> lessons, List<Map.Entry<String, Recognition>> recognitions) {}
@@ -150,7 +162,8 @@ public class ExperienceService {
         worker.shutdownNow();
     }
 
-    void setClock(Supplier<Instant> clock) {
+    /** For tests. */
+    public void setClock(Supplier<Instant> clock) {
         this.clock = clock;
     }
 
@@ -267,6 +280,7 @@ public class ExperienceService {
                 Action action = Action.byId(a.action);
                 if (a.status == AgentRun.ActionStatus.VERIFIED && action != null) {
                     l.steps.add(new Playbook.Step("STAFF", action.done()));
+                    l.actions.add(action.id);
                 }
             }
             for (Plan.Step s : run.plan.steps()) {
@@ -589,7 +603,7 @@ public class ExperienceService {
                     target.vector = l.vector;
                 }
             }
-            // A person may have approved or retired a playbook while this ran; their choice wins.
+            // A person may have approved or retired a playbook while this ran, or a spot check flagged it; those win.
             Map<String, Playbook> current = new HashMap<>();
             state.playbooks.forEach(p -> current.put(p.id, p));
             for (Playbook p : byId.values()) {
@@ -597,6 +611,8 @@ public class ExperienceService {
                 if (c != null) {
                     p.approvedBy = c.approvedBy;
                     p.approvedAt = c.approvedAt;
+                    p.reviewReason = c.reviewReason;
+                    p.reviewSince = c.reviewSince;
                     if (c.status == Playbook.Status.RETIRED) {
                         p.status = Playbook.Status.RETIRED;
                         p.statusReason = c.statusReason;
@@ -677,6 +693,12 @@ public class ExperienceService {
         p.product = mostCommon(g.members, l -> l.product);
         p.cues = cues(successes);
         p.sources = new ArrayList<>(g.members.stream().flatMap(l -> l.sources.stream()).distinct().limit(10).toList());
+        // Actions are learned only from the AI's own fixes: staff and history fixes don't say which actions ran.
+        List<Lesson> own = successes.stream().filter(l -> l.by == Lesson.By.AI && !l.fromHistory).toList();
+        Map<String, Long> ran = own.stream().flatMap(l -> l.actions.stream().distinct())
+                .collect(Collectors.groupingBy(a -> a, LinkedHashMap::new, Collectors.counting()));
+        p.actions = new ArrayList<>(ran.entrySet().stream().filter(e -> e.getValue() * 2 >= own.size())
+                .map(Map.Entry::getKey).toList());
         if (p.title == null) {
             p.title = Distiller.rules(successes.isEmpty() ? g.members : successes).title();
         }
@@ -726,6 +748,10 @@ public class ExperienceService {
             level = Playbook.Level.values()[level.ordinal() - 1];
             reason = "Dropped a level: unused for over " + cfg.fadeDays + " days.";
             p.readyForReflex = false;
+        }
+        if (level == Playbook.Level.REFLEX && p.reviewReason != null) {
+            level = Playbook.Level.ASSISTED;
+            reason = "Held at Assisted: " + p.reviewReason + " Approve it to restore Reflex.";
         }
         p.level = level;
         p.levelReason = reason;
@@ -788,7 +814,11 @@ public class ExperienceService {
             List<Playbook> sorted = ps.stream()
                     .sorted(Comparator.comparing((Playbook p) -> p.status).thenComparing(p -> -p.level.ordinal())
                             .thenComparing(p -> -p.successes).thenComparing(p -> p.id)).toList();
-            return new Overview(stats, shadow(), acted(), copy(sorted, Playbook.class), state.lastRun, consolidating.get(), cfg());
+            Collection<SpotCheck> sc = state.spotChecks.values();
+            Spot spot = new Spot(sc.size(), (int) sc.stream().filter(SpotCheck::agreed).count(),
+                    (int) sc.stream().filter(c -> !c.agreed() && !c.inconclusive()).count(),
+                    (int) sc.stream().filter(SpotCheck::inconclusive).count());
+            return new Overview(stats, shadow(), acted(), spot, copy(sorted, Playbook.class), state.lastRun, consolidating.get(), cfg());
         }
     }
 
@@ -848,6 +878,8 @@ public class ExperienceService {
         Playbook p = require(id);
         p.approvedBy = by;
         p.approvedAt = clock.get();
+        p.reviewReason = null;
+        p.reviewSince = null;
         relevel(p);
         return p;
     }
@@ -882,6 +914,7 @@ public class ExperienceService {
         state.playbooks.clear();
         state.shadow.clear();
         state.uses.clear();
+        state.spotChecks.clear();
         state.nextNumber = 1;
         state.sinceConsolidation = 0;
         state.lastRun = null;
@@ -910,6 +943,64 @@ public class ExperienceService {
             state.playbooks.stream().filter(x -> x.id.equals(p.id)).findFirst().ifPresent(x -> x.lastUsed = clock.get());
             save();
         }
+    }
+
+    /**
+     * Compares a Reflex run's playbook with the full pipeline's plan for the same ticket. They agree when the plan
+     * runs the same actions, shares a source with the playbook (if it has any), and describes largely the same steps.
+     * A disagreement holds the playbook at Assisted until a person approves it again.
+     *
+     * @param actions   the full plan's actions the ticket gives reason for
+     * @param confident the full plan scored high enough to give the requester
+     */
+    public SpotCheck spotCheck(String ticket, String playbookId, List<String> actions, List<String> sources,
+                               List<String> steps, boolean confident) {
+        SpotCheck sc;
+        synchronized (this) {
+            Playbook p = require(playbookId);
+            if (!confident || steps.isEmpty()) {
+                sc = new SpotCheck(p.id, false, true, "The full pipeline found no confident plan, so there was nothing to compare.",
+                        clock.get());
+            } else {
+                List<String> problems = new ArrayList<>();
+                if (!new HashSet<>(p.actions).equals(new HashSet<>(actions))) {
+                    problems.add("actions differ (playbook: " + (p.actions.isEmpty() ? "none" : String.join(", ", p.actions))
+                            + "; full pipeline: " + (actions.isEmpty() ? "none" : String.join(", ", actions)) + ")");
+                }
+                if (!p.sources.isEmpty() && sources.stream().noneMatch(p.sources::contains)) {
+                    problems.add("no source in common (full pipeline cited " + (sources.isEmpty() ? "none" : String.join(", ", sources)) + ")");
+                }
+                double overlap = overlap(terms(String.join(" ", p.steps.stream().map(Playbook.Step::text).toList())),
+                        terms(String.join(" ", steps)));
+                if (overlap < 0.3) {
+                    problems.add(String.format(Locale.ROOT, "different steps (%.0f%% of words shared)", overlap * 100));
+                }
+                sc = new SpotCheck(p.id, problems.isEmpty(), false, problems.isEmpty()
+                        ? String.format(Locale.ROOT, "The full pipeline agreed: same actions, %.0f%% of step words shared.", overlap * 100)
+                        : "The full pipeline disagreed: " + String.join("; ", problems) + ".", clock.get());
+                if (!sc.agreed()) {
+                    p.reviewReason = "a spot check on " + ticket + " disagreed: " + String.join("; ", problems) + ".";
+                    p.reviewSince = clock.get();
+                    level(p, state.lessons, cfg(), clock.get());
+                }
+            }
+            state.spotChecks.remove(ticket);
+            state.spotChecks.put(ticket, sc);
+            while (state.spotChecks.size() > MAX_SHADOW) {
+                state.spotChecks.remove(state.spotChecks.keySet().iterator().next());
+            }
+            save();
+        }
+        return sc;
+    }
+
+    /** Shared words over the smaller set's size. */
+    static double overlap(Set<String> a, Set<String> b) {
+        if (a.isEmpty() || b.isEmpty()) {
+            return 0;
+        }
+        long shared = a.stream().filter(b::contains).count();
+        return (double) shared / Math.min(a.size(), b.size());
     }
 
     private Playbook require(String id) {

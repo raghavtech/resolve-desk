@@ -450,6 +450,94 @@ class AgentTest {
         assertThat(experience.overview().acted().fellBack()).isEqualTo(1);
     }
 
+    static final String LOCKED_OUT = "I typed the wrong password too many times and now I'm locked out.";
+
+    /** Three lockouts the AI fixed itself with both actions, past the hold window: a Reflex playbook. */
+    private com.resolvedesk.experience.Playbook learnReflexFromOwnRuns(double spotCheckRate) {
+        AppSettings s = settings.get();
+        s.playbooks.reflexMinSuccesses = 3;
+        s.playbooks.spotCheckRate = spotCheckRate;
+        settings.update(s);
+        ollama.plan = lockoutPlan();
+        for (String who : List.of("E2010", "E2012", "E2020")) {
+            directory.failSignIns(who, 5);
+            Ticket t = file(who, "Locked out of my account", LOCKED_OUT);
+            assertThat(agent.process(t.number(), "new ticket").status).isEqualTo(AgentRun.Status.RESOLVED);
+        }
+        Instant later = Instant.now().plus(Duration.ofDays(8));
+        experience.setClock(() -> later);
+        experience.consolidate();
+        return experience.overview().playbooks().stream()
+                .filter(p -> p.level == com.resolvedesk.experience.Playbook.Level.REFLEX).findFirst().orElseThrow();
+    }
+
+    @Test
+    void aReflexPlaybookActsWithoutSearchingPlanningOrACritic() {
+        com.resolvedesk.experience.Playbook pb = learnReflexFromOwnRuns(0);
+        // The actions were learned from the AI's own verified fixes.
+        assertThat(pb.actions).containsExactly("unlock_account", "send_password_reset_link");
+        directory.failSignIns(MAYA, 5);
+        Ticket t = file(MAYA, "Locked out of my account", LOCKED_OUT);
+        long explorer = calls("You are the explorer"), critic = calls("You are the critic");
+
+        AgentRun run = agent.process(t.number(), "new ticket");
+
+        assertThat(run.playbook.path()).isEqualTo(com.resolvedesk.experience.Recognition.Path.REFLEX);
+        assertThat(run.status).isEqualTo(AgentRun.Status.RESOLVED);
+        assertThat(run.actions).extracting(a -> a.status)
+                .containsExactly(AgentRun.ActionStatus.VERIFIED, AgentRun.ActionStatus.VERIFIED);
+        assertThat(directory.account(MAYA).locked).isFalse();
+        assertThat(calls("You are the explorer")).isEqualTo(explorer);
+        assertThat(calls("You are the critic")).isEqualTo(critic);
+        // Only triage, which ran before recognition, asked the model anything.
+        assertThat(run.modelCalls).isLessThanOrEqualTo(1);
+        assertThat(run.spotCheck).isNull();
+        // The staff steps the actions already did were left out; the requester's step stayed.
+        assertThat(run.plan.of(Plan.Type.AGENT)).isEmpty();
+        assertThat(run.plan.of(Plan.Type.USER)).extracting(Plan.Step::text).anyMatch(x -> x.contains("phone"));
+    }
+
+    @Test
+    void aSpotCheckThatAgreesKeepsReflex() {
+        com.resolvedesk.experience.Playbook pb = learnReflexFromOwnRuns(1);
+        directory.failSignIns(MAYA, 5);
+        AgentRun run = agent.process(file(MAYA, "Locked out of my account", LOCKED_OUT).number(), "new ticket");
+
+        assertThat(run.spotCheck.agreed()).as(run.spotCheck.detail()).isTrue();
+        assertThat(run.spotCheckCalls).isGreaterThanOrEqualTo(2);
+        assertThat(run.modelCalls).isLessThanOrEqualTo(1);
+        assertThat(experience.playbook(pb.id).level).isEqualTo(com.resolvedesk.experience.Playbook.Level.REFLEX);
+        assertThat(experience.overview().spot().agreed()).isEqualTo(1);
+    }
+
+    @Test
+    void aSpotCheckThatDisagreesHoldsThePlaybookAtAssistedUntilApproved() {
+        com.resolvedesk.experience.Playbook pb = learnReflexFromOwnRuns(1);
+        // The full pipeline now plans something else entirely.
+        ollama.plan = """
+                {"interpretation": "Network", "summary": "x", "steps": [
+                  {"type": "user", "text": "Restart the office router and reconnect to Wi-Fi.", "cites": ["%s"]}]}"""
+                .formatted(articleNumber);
+        directory.failSignIns(MAYA, 5);
+        Ticket t = file(MAYA, "Locked out of my account", LOCKED_OUT);
+
+        AgentRun run = agent.process(t.number(), "new ticket");
+
+        // The requester was still helped by the playbook; the disagreement is for staff to review.
+        assertThat(run.status).isEqualTo(AgentRun.Status.RESOLVED);
+        assertThat(run.spotCheck.agreed()).isFalse();
+        assertThat(run.spotCheck.inconclusive()).isFalse();
+        assertThat(run.spotCheck.detail()).contains("actions differ");
+        com.resolvedesk.experience.Playbook held = experience.playbook(pb.id);
+        assertThat(held.level).isEqualTo(com.resolvedesk.experience.Playbook.Level.ASSISTED);
+        assertThat(held.reviewReason).contains(t.number());
+        assertThat(journal.list(t.number(), true)).anyMatch(e -> "spotcheck".equals(e.tag()));
+        // A consolidation doesn't clear the flag; a person's approval does.
+        experience.consolidate();
+        assertThat(experience.playbook(pb.id).level).isEqualTo(com.resolvedesk.experience.Playbook.Level.ASSISTED);
+        assertThat(experience.approve(pb.id, "Lead").level).isEqualTo(com.resolvedesk.experience.Playbook.Level.REFLEX);
+    }
+
     @Test
     void anActionNoSourceBacksAndTheTicketDoesntAskForIsDropped() {
         Ticket t = file(MAYA, "VPN won't connect from home", "The VPN app keeps spinning and the gateway is unreachable.");

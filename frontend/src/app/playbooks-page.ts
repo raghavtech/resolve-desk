@@ -82,6 +82,12 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
               {{ o.acted.successRate === null ? 'none judged yet' : (o.acted.successRate | percent) + ' of ' + o.acted.judged + ' fixed' }}</div>
           </div>
           <div class="tile">
+            <div class="k">Spot checks</div>
+            <div class="v">{{ o.spot.checked }}</div>
+            <div class="s">{{ o.spot.agreed }} agreed · {{ o.spot.disagreed }} disagreed · {{ o.spot.inconclusive }} inconclusive
+              ({{ o.settings.spotCheckRate | percent }} of Reflex runs)</div>
+          </div>
+          <div class="tile">
             <div class="k">Tickets recognised</div>
             <div class="v">{{ o.shadow.wouldUse }}</div>
             <div class="s">of {{ o.shadow.recognitions }} checked; {{ o.shadow.wouldReflex }} at Reflex</div>
@@ -99,7 +105,7 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
         </div>
         <p class="muted small">
           {{ o.settings.act
-            ? 'Playbooks are in use: an Assisted match searches without query rewriting, plans from the playbook and skips research loops.'
+            ? 'Playbooks are in use: a Reflex match applies the playbook with no search and no model call; an Assisted match searches without query rewriting, plans from the playbook and skips research loops.'
             : 'Shadow mode: recognition is recorded, and every ticket runs the full pipeline.' }}
           Reflex approval is <b>{{ o.settings.reflexRequiresApproval ? 'on' : 'off' }}</b>:
           {{ o.settings.reflexRequiresApproval
@@ -133,6 +139,7 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
                         @if (p.status === 'ACTIVE') {
                           <span [class]="'tag level ' + p.level">{{ levelLabel(p) }}</span>
                           @if (p.readyForReflex) { <span class="tag warn">Ready for Reflex</span> }
+                          @if (p.reviewReason) { <span class="tag bad">Needs review</span> }
                         } @else {
                           <span class="tag" [class.bad]="p.status === 'SUSPENDED'" [class.plain]="p.status === 'RETIRED'">{{ p.status === 'SUSPENDED' ? 'Suspended' : 'Retired' }}</span>
                         }
@@ -151,9 +158,13 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
                                 @if (d.playbook.statusReason) { {{ d.playbook.statusReason }} }
                                 @if (d.playbook.approvedBy) { Approved for Reflex by {{ d.playbook.approvedBy }}. }
                               </p>
+                              @if (d.playbook.reviewReason) {
+                                <div class="notice warn small">Needs review since {{ d.playbook.reviewSince | date: 'medium' }}: {{ d.playbook.reviewReason }}
+                                  Check the playbook's steps against the ticket, then approve it to restore Reflex, or retire it.</div>
+                              }
                               <div class="actions">
-                                @if (d.playbook.readyForReflex) {
-                                  <button type="button" class="btn primary" [disabled]="busy()" (click)="approve(d.playbook)">Approve for Reflex</button>
+                                @if (d.playbook.readyForReflex || d.playbook.reviewReason) {
+                                  <button type="button" class="btn primary" [disabled]="busy()" (click)="approve(d.playbook)">{{ d.playbook.reviewReason ? 'Reviewed: restore Reflex' : 'Approve for Reflex' }}</button>
                                 }
                                 @if (d.playbook.approvedBy) {
                                   <button type="button" class="btn" [disabled]="busy()" (click)="revoke(d.playbook)">Withdraw approval</button>
@@ -171,6 +182,11 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
                                   <li>@if (s.type === 'USER') { <span class="tag plain">Requester</span> } @else if (s.type === 'STAFF') { <span class="tag plain">Staff</span> } {{ s.text }}</li>
                                 }
                               </ol>
+
+                              @if (d.playbook.actions.length) {
+                                <p class="small">Automated actions: @for (a of d.playbook.actions; track a) { <span class="tag plain">{{ a }}</span> }
+                                  <span class="muted">(learned from the AI's own verified fixes; the policy gate still decides each one)</span></p>
+                              }
 
                               <h3>How it is recognised</h3>
                               <p class="small">Problem embedding close to its cases (they sit at {{ d.playbook.radius | number: '1.2-2' }} similarity or closer).

@@ -78,6 +78,10 @@ public class AgentRun {
     public PlaybookUse playbook;
     /** Model calls made by this run so far, including those inside the search. */
     public int modelCalls;
+    /** A Reflex run compared with the full pipeline, when it was picked for a spot check. */
+    public com.resolvedesk.experience.ExperienceService.SpotCheck spotCheck;
+    /** Model calls the spot check made, kept out of {@link #modelCalls}. */
+    public int spotCheckCalls;
     /** True when the run asked the requester a question and waits for their reply. */
     public boolean awaitingReply;
     public String error;

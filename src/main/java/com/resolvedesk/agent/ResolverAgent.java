@@ -2,6 +2,9 @@ package com.resolvedesk.agent;
 
 import com.resolvedesk.config.AppSettings;
 import com.resolvedesk.config.SettingsService;
+import com.resolvedesk.experience.ExperienceService;
+import com.resolvedesk.experience.Playbook;
+import com.resolvedesk.experience.Recognition;
 import com.resolvedesk.incident.IncidentIndex;
 import com.resolvedesk.incident.IncidentQuery;
 import com.resolvedesk.incident.IncidentSearchResult;
@@ -218,14 +221,17 @@ public class ResolverAgent {
                     + ". If it can't resolve the ticket, one of the group's people takes over.", 0);
 
             Explorer.Hint hint = recognise(run, t);
+            if (hint != null && run.recognition.path() == Recognition.Path.REFLEX) {
+                Playbook pb = experience.playbook(run.recognition.playbookId());
+                if (pb != null) {
+                    return reflex(run, t, pb, cfg, model);
+                }
+            }
 
             String conversation = conversation(number);
             started = System.currentTimeMillis();
-            String description = t.description() == null ? "" : t.description();
             String replies = requesterReplies(number);
-            IncidentQuery query = new IncidentQuery(t.shortDescription(),
-                    replies.isEmpty() ? description : (description + "\n" + replies).trim(), t.category().name(),
-                    null, null, null, null, null, t.number(), t.product(), t.location(), null);
+            IncidentQuery query = ticketQuery(t, replies);
             if (hint != null) {
                 // The playbook already knows what the problem is: no model rewrite, and its title searches alongside.
                 query = query.withoutRewrite().withExtraQueries(List.of(hint.title()));
@@ -348,70 +354,7 @@ public class ResolverAgent {
             run.critique = c;
             save(run);
 
-            // A question from the explorer means it isn't sure what's wrong. Unless the plan is confident, asking beats guessing.
-            if (plan.hasQuestion() && (plan.steps().isEmpty() || c.score() < cfg.autoMinScore)
-                    && questionsAsked(number) < cfg.maxQuestions) {
-                ask(run, t, plan.question());
-                return run;
-            }
-            if (plan.steps().isEmpty()) {
-                handOff(run, t, p.empty() ? "No knowledge article or similar incident matches this ticket."
-                        : "The sources didn't give a plan for this ticket.");
-                return run;
-            }
-            if (c.score() < cfg.approvalMinScore) {
-                handOff(run, t, "The critic scored the plan " + c.score() + "/5, too low to give the requester.");
-                return run;
-            }
-
-            for (Plan.Step s : plan.of(Plan.Type.ACTION)) {
-                Action a = Action.byId(s.action());
-                tr.stage("POLICY");
-                Policy.Decision d = policy.decide(a, t, request, c.score(), cfg);
-                tr.decision("Policy: " + a.label + " → " + d.outcome(), d.reason(), Tracer.map("action", a.id,
-                        "target", t.requesterId(), "score", c.score(), "checks", d.checks(), "outcome", d.outcome()));
-                AgentRun.ActionRecord rec = new AgentRun.ActionRecord();
-                rec.action = a.id;
-                rec.label = a.label;
-                rec.decision = d.outcome();
-                rec.checks = d.checks();
-                rec.reason = d.reason();
-                rec.at = clock.get();
-                run.actions.add(rec);
-                switch (d.outcome()) {
-                    case AUTO -> execute(run, t, rec, a, Directory.AI_ID, cfg);
-                    case APPROVAL -> {
-                        rec.status = AgentRun.ActionStatus.PENDING_APPROVAL;
-                        step(run, AgentRun.Role.REMEDIATION, a.label + ": needs approval", d.reason(), 0);
-                    }
-                    case SKIP -> {
-                        rec.status = AgentRun.ActionStatus.SKIPPED;
-                        step(run, AgentRun.Role.REMEDIATION, a.label + ": skipped", d.reason(), 0);
-                    }
-                    case BLOCKED -> {
-                        rec.status = AgentRun.ActionStatus.BLOCKED;
-                        step(run, AgentRun.Role.REMEDIATION, a.label + ": not allowed", d.reason(), 0);
-                    }
-                }
-            }
-            if (run.actions.stream().anyMatch(a -> a.status == AgentRun.ActionStatus.FAILED || a.status == AgentRun.ActionStatus.UNVERIFIED)) {
-                handOff(run, t, "An action didn't complete or couldn't be verified.");
-                return run;
-            }
-            if (run.actions.stream().anyMatch(a -> a.status == AgentRun.ActionStatus.PENDING_APPROVAL)) {
-                run.status = AgentRun.Status.AWAITING_APPROVAL;
-                outcome(run, "Waiting for a support person to approve the actions.");
-                aiNote(number,
-                        "Waiting for approval to run: " + String.join(", ", run.actions.stream()
-                                .filter(a -> a.status == AgentRun.ActionStatus.PENDING_APPROVAL).map(a -> a.label).toList())
-                                + ".\n\n" + interpretationNote(run, t), "approval");
-                comment(t, "I've found what's needed to fix this and asked a member of the support team to approve it. "
-                        + "You'll get an update here shortly.", "status");
-                save(run);
-                return run;
-            }
-            finish(run, t);
-            return run;
+            return conclude(run, t, plan, c, p.empty(), request, cfg);
         } catch (RuntimeException e) {
             log.warn("AI specialist run on {} failed", number, e);
             run.error = String.valueOf(e.getMessage());
@@ -426,6 +369,191 @@ public class ResolverAgent {
             save(run);
             return run;
         }
+    }
+
+    /** The ticket's own words and the requester's replies, as a search. */
+    private static IncidentQuery ticketQuery(Ticket t, String replies) {
+        String description = t.description() == null ? "" : t.description();
+        return new IncidentQuery(t.shortDescription(),
+                replies.isEmpty() ? description : (description + "\n" + replies).trim(), t.category().name(),
+                null, null, null, null, null, t.number(), t.product(), t.location(), null);
+    }
+
+    /**
+     * The fast path: a trusted playbook's actions and steps become the plan, with no search, no critic and no model
+     * call. The playbook's record stands in for the critic's score at the automatic level, and the policy gate still
+     * decides every action. Some runs are then spot-checked against the full pipeline.
+     */
+    private AgentRun reflex(AgentRun run, Ticket t, Playbook pb, AppSettings.Agent cfg, String model) {
+        String number = t.number();
+        Tracer tr = tracer();
+        tr.stage("REFLEX");
+        long started = System.currentTimeMillis();
+        Plan plan = reflexPlan(pb, t);
+        String request = (t.problemText() + "\n" + requesterReplies(number)).trim();
+        String record = String.format(Locale.ROOT, "%d fixes, %.0f%% success; every gut-check passed", pb.successes,
+                pb.successRate() * 100);
+        Critique c = new Critique(cfg.autoMinScore, 5, null,
+                List.of(new Critique.Signal("Playbook record", true, record, null)), List.of(),
+                List.of("Reflex playbook " + pb.id), List.of(), List.of());
+        run.plan = plan;
+        run.critique = c;
+        run.sources = new AgentRun.Sources(pb.sources.stream().filter(n -> n.startsWith("KB")).toList(),
+                pb.sources.stream().filter(n -> !n.startsWith("KB")).toList(), null, 0);
+        run.playbook = new AgentRun.PlaybookUse(pb.id, pb.title, Recognition.Path.REFLEX, false,
+                "Reflex: applied the playbook without searching, planning or a critic. " + record + ".");
+        tr.decision("Reflex plan from " + pb.id, describe(plan), Tracer.map("playbook", pb.id, "plan", plan, "score", c.score()));
+        step(run, AgentRun.Role.RESOLVER, "Applied the playbook", describe(plan) + ". " + run.playbook.note(),
+                System.currentTimeMillis() - started);
+        learn(() -> experience.used(number, pb, Recognition.Path.REFLEX, false, c.score()));
+        conclude(run, t, plan, c, false, request, cfg);
+        spotCheck(run, t, pb, request, cfg, model);
+        return run;
+    }
+
+    /**
+     * The playbook as a plan: its learned actions first, then its steps. A staff step that an action already does is
+     * left out, and a step whose doer isn't known goes to staff, since it came from resolution notes.
+     */
+    static Plan reflexPlan(Playbook pb, Ticket t) {
+        List<String> cites = pb.sources.stream().limit(3).toList();
+        List<Action> actions = pb.actions.stream().map(Action::byId)
+                .filter(a -> a != null && a.appliesTo(t.category())).toList();
+        List<Plan.Step> steps = new ArrayList<>();
+        actions.forEach(a -> steps.add(new Plan.Step(Plan.Type.ACTION, a.label, a.id, cites)));
+        for (Playbook.Step s : pb.steps) {
+            Plan.Type type = "USER".equals(s.type()) ? Plan.Type.USER : Plan.Type.AGENT;
+            if (type == Plan.Type.AGENT && actions.stream().anyMatch(a -> a.mentionedIn(s.text()))) {
+                continue;
+            }
+            steps.add(new Plan.Step(type, s.text(), null, cites));
+        }
+        Explorer.supplement(steps, t);
+        String summary = pb.summary == null || pb.summary.isBlank() ? "This is a problem we've fixed before." : pb.summary;
+        return new Plan("Recognised as \"" + pb.title + "\". " + (pb.summary == null ? "" : pb.summary), summary, null,
+                steps, "playbook", List.of());
+    }
+
+    /**
+     * Runs the full pipeline for a Reflex ticket without touching the ticket, and compares. Model calls made here are
+     * kept out of the run's own count, so the fast path's cost stays visible.
+     */
+    private void spotCheck(AgentRun run, Ticket t, Playbook pb, String request, AppSettings.Agent cfg, String model) {
+        double rate = settings.get().playbooks.spotCheckRate;
+        if (rate <= 0 || (rate < 1 && java.util.concurrent.ThreadLocalRandom.current().nextDouble() >= rate)) {
+            return;
+        }
+        String number = t.number();
+        Tracer tr = tracer();
+        int before = tr.calls();
+        long started = System.currentTimeMillis();
+        try {
+            tr.stage("SPOT CHECK");
+            IncidentQuery query = ticketQuery(t, requesterReplies(number));
+            ResolutionService.Prepared p = resolution.prepare(query, Viewer.of(directory.get(t.requesterId())));
+            tr.search("Spot check search", query, p, System.currentTimeMillis() - started);
+            Plan full = explorer.plan(t, p, conversation(number), List.of(), cfg, model);
+            Critique c = critic.review(t, request, p, full, model);
+            // An extra action counts only if the ticket gives reason for it; small models add stray ones.
+            List<String> actions = full.of(Plan.Type.ACTION).stream().map(Plan.Step::action)
+                    .filter(id -> pb.actions.contains(id) || Action.byId(id).mentionedIn(request)).distinct().toList();
+            List<String> sources = full.steps().stream().flatMap(s -> s.cites().stream()).distinct().toList();
+            List<String> texts = full.steps().stream().map(s -> s.type() == Plan.Type.ACTION
+                    ? Action.byId(s.action()).done() : s.text()).toList();
+            ExperienceService.SpotCheck sc = experience.spotCheck(number, pb.id, actions, sources, texts,
+                    c.score() >= cfg.approvalMinScore);
+            run.spotCheck = sc;
+            run.spotCheckCalls = tr.calls() - before;
+            tr.decision(sc.inconclusive() ? "Spot check inconclusive" : sc.agreed() ? "Spot check agreed" : "Spot check disagreed",
+                    sc.detail(), Tracer.map("fullPlan", full, "critique", c, "playbook", pb.id));
+            step(run, AgentRun.Role.CRITIC, sc.inconclusive() ? "Spot check: inconclusive" : sc.agreed()
+                    ? "Spot check: the full pipeline agreed" : "Spot check: the full pipeline disagreed", sc.detail(),
+                    System.currentTimeMillis() - started);
+            if (!sc.agreed() && !sc.inconclusive()) {
+                aiNote(number, "Spot check on the Reflex playbook " + pb.id + " (" + pb.title + "): " + sc.detail()
+                        + " The playbook is held at Assisted until someone reviews it on the Playbooks page.", "spotcheck");
+            }
+        } catch (RuntimeException e) {
+            log.warn("Spot check on {} failed", number, e);
+            run.spotCheckCalls = tr.calls() - before;
+            save(run);
+        }
+    }
+
+    /**
+     * The end of a run, whichever path planned it: ask when unsure, hand off what the AI can't do, put every
+     * action through the policy gate, then resolve or give the requester their steps.
+     *
+     * @param noSources nothing relevant was found, which changes the hand-off reason
+     */
+    private AgentRun conclude(AgentRun run, Ticket t, Plan plan, Critique c, boolean noSources, String request,
+                              AppSettings.Agent cfg) {
+        String number = t.number();
+        Tracer tr = tracer();
+        // A question from the explorer means it isn't sure what's wrong. Unless the plan is confident, asking beats guessing.
+        if (plan.hasQuestion() && (plan.steps().isEmpty() || c.score() < cfg.autoMinScore)
+                && questionsAsked(number) < cfg.maxQuestions) {
+            ask(run, t, plan.question());
+            return run;
+        }
+        if (plan.steps().isEmpty()) {
+            handOff(run, t, noSources ? "No knowledge article or similar incident matches this ticket."
+                    : "The sources didn't give a plan for this ticket.");
+            return run;
+        }
+        if (c.score() < cfg.approvalMinScore) {
+            handOff(run, t, "The critic scored the plan " + c.score() + "/5, too low to give the requester.");
+            return run;
+        }
+
+        for (Plan.Step s : plan.of(Plan.Type.ACTION)) {
+            Action a = Action.byId(s.action());
+            tr.stage("POLICY");
+            Policy.Decision d = policy.decide(a, t, request, c.score(), cfg);
+            tr.decision("Policy: " + a.label + " → " + d.outcome(), d.reason(), Tracer.map("action", a.id,
+                    "target", t.requesterId(), "score", c.score(), "checks", d.checks(), "outcome", d.outcome()));
+            AgentRun.ActionRecord rec = new AgentRun.ActionRecord();
+            rec.action = a.id;
+            rec.label = a.label;
+            rec.decision = d.outcome();
+            rec.checks = d.checks();
+            rec.reason = d.reason();
+            rec.at = clock.get();
+            run.actions.add(rec);
+            switch (d.outcome()) {
+                case AUTO -> execute(run, t, rec, a, Directory.AI_ID, cfg);
+                case APPROVAL -> {
+                    rec.status = AgentRun.ActionStatus.PENDING_APPROVAL;
+                    step(run, AgentRun.Role.REMEDIATION, a.label + ": needs approval", d.reason(), 0);
+                }
+                case SKIP -> {
+                    rec.status = AgentRun.ActionStatus.SKIPPED;
+                    step(run, AgentRun.Role.REMEDIATION, a.label + ": skipped", d.reason(), 0);
+                }
+                case BLOCKED -> {
+                    rec.status = AgentRun.ActionStatus.BLOCKED;
+                    step(run, AgentRun.Role.REMEDIATION, a.label + ": not allowed", d.reason(), 0);
+                }
+            }
+        }
+        if (run.actions.stream().anyMatch(a -> a.status == AgentRun.ActionStatus.FAILED || a.status == AgentRun.ActionStatus.UNVERIFIED)) {
+            handOff(run, t, "An action didn't complete or couldn't be verified.");
+            return run;
+        }
+        if (run.actions.stream().anyMatch(a -> a.status == AgentRun.ActionStatus.PENDING_APPROVAL)) {
+            run.status = AgentRun.Status.AWAITING_APPROVAL;
+            outcome(run, "Waiting for a support person to approve the actions.");
+            aiNote(number,
+                    "Waiting for approval to run: " + String.join(", ", run.actions.stream()
+                            .filter(a -> a.status == AgentRun.ActionStatus.PENDING_APPROVAL).map(a -> a.label).toList())
+                            + ".\n\n" + interpretationNote(run, t), "approval");
+            comment(t, "I've found what's needed to fix this and asked a member of the support team to approve it. "
+                    + "You'll get an update here shortly.", "status");
+            save(run);
+            return run;
+        }
+        finish(run, t);
+        return run;
     }
 
     /** A support person approves the actions waiting in the latest run, which then run and finish the ticket. */
@@ -582,8 +710,7 @@ public class ResolverAgent {
             if (r.shadow()) {
                 detail.append(" Shadow mode: the full pipeline runs anyway.");
             } else if (hint != null && r.path() == com.resolvedesk.experience.Recognition.Path.REFLEX) {
-                // The Reflex fast path comes later; until then a Reflex playbook guides the search like an Assisted one.
-                detail.append(" Following it as Assisted: search without rewriting, plan from the playbook, no research loops.");
+                detail.append(" Applying it directly: no search, no planning, no critic.");
             } else if (hint != null) {
                 detail.append(" Following it: search without rewriting, plan from the playbook, no research loops.");
             }
@@ -916,7 +1043,7 @@ public class ResolverAgent {
         run.updatedAt = clock.get();
         Tracer tr = current.get();
         if (tr != null) {
-            run.modelCalls = Math.max(run.modelCalls, tr.calls());
+            run.modelCalls = Math.max(run.modelCalls, tr.calls() - run.spotCheckCalls);
         }
         runs.save(run);
     }

@@ -108,7 +108,12 @@ class Distiller {
     private static String fix(Lesson l) {
         if (!l.steps.isEmpty()) {
             StringBuilder b = new StringBuilder();
-            l.steps.forEach(s -> b.append(s.text()).append(' '));
+            // Who did each step is known for the AI's own fixes, so the model doesn't have to guess it.
+            l.steps.forEach(s -> b.append(switch (s.type()) {
+                case "USER" -> "(user) ";
+                case "STAFF" -> "(staff) ";
+                default -> "";
+            }).append(s.text()).append(' '));
             return b.toString().trim();
         }
         return l.resolution == null ? "" : l.resolution;

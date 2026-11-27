@@ -87,6 +87,12 @@ const ROLE_LABELS: Record<AgentRole, string> = {
             <span class="muted">· {{ r.playbook ? r.playbook.note : g.reason }}{{ g.shadow ? ' Shadow mode: the full pipeline ran anyway.' : '' }}
               @if (r.modelCalls) { · {{ r.modelCalls }} model {{ r.modelCalls === 1 ? 'call' : 'calls' }} }</span>
           </p>
+          @if (r.spotCheck; as sc) {
+            <p class="small" style="margin: 4px 0 0">
+              <span class="tag" [class.ok]="sc.agreed" [class.bad]="!sc.agreed && !sc.inconclusive" [class.plain]="sc.inconclusive">Spot check{{ sc.agreed ? ' agreed' : sc.inconclusive ? ': inconclusive' : ' disagreed' }}</span>
+              <span class="muted">{{ sc.detail }} ({{ r.spotCheckCalls }} extra model calls, after the requester was answered)</span>
+            </p>
+          }
         }
         @if (staff() && r.critique && r.plan) {
           <div class="cols">

@@ -264,6 +264,8 @@ export interface AgentRun {
   /** The playbook this run acted on; fellBack when its plan scored too low and the run researched as usual. */
   playbook: { id: string; title: string; path: RecognitionPath; fellBack: boolean; note: string } | null;
   modelCalls: number;
+  spotCheck: { playbookId: string; agreed: boolean; inconclusive: boolean; detail: string; at: string } | null;
+  spotCheckCalls: number;
   awaitingReply: boolean;
   error: string | null;
 }
@@ -421,6 +423,11 @@ export interface Playbook {
   statusReason: string | null;
   approvedBy: string | null;
   approvedAt: string | null;
+  /** Action ids the AI ran in at least half of its own successful fixes. */
+  actions: string[];
+  /** A spot check disagreed: held at Assisted until approved again. */
+  reviewReason: string | null;
+  reviewSince: string | null;
   radius: number;
   cues: string[];
   neighbour: { id: string; title: string; similarity: number; terms: string[] } | null;
@@ -468,13 +475,14 @@ export interface PlaybookOverview {
   };
   shadow: { recognitions: number; wouldUse: number; wouldReflex: number; judged: number; agreed: number; agreement: number | null };
   acted: { runs: number; fellBack: number; judged: number; succeeded: number; successRate: number | null };
+  spot: { checked: number; agreed: number; disagreed: number; inconclusive: number };
   playbooks: Playbook[];
   lastRun: {
     at: string; millis: number; lessons: number; counted: number; outdated: number; playbooks: number; created: number;
     updated: number; suspended: number; distilled: number; error: string | null;
   } | null;
   consolidating: boolean;
-  settings: { enabled: boolean; act: boolean; holdDays: number; minLessons: number; similarity: number; reflexRequiresApproval: boolean;
+  settings: { enabled: boolean; act: boolean; spotCheckRate: number; holdDays: number; minLessons: number; similarity: number; reflexRequiresApproval: boolean;
     assistedMinSuccesses: number; reflexMinSuccesses: number; assistedMinRate: number; reflexMinRate: number };
 }
 

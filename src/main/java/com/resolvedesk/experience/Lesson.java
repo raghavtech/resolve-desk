@@ -50,6 +50,8 @@ public class Lesson {
     /** The playbook the AI recognised for this ticket before resolving it, whether or not it acted on it. */
     public String recognised;
     public Recognition.Path recognisedPath;
+    /** Automated actions the AI's run ran and verified, by action id. */
+    public List<String> actions = new ArrayList<>();
     /** The playbook the AI's run acted on, if any. */
     public String usedPlaybook;
     /** The playbook's plan scored too low, so the run researched as usual. */
