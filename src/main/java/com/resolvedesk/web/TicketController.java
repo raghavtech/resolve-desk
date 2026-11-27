@@ -4,6 +4,7 @@ import com.resolvedesk.agent.AgentRun;
 import com.resolvedesk.agent.AgentRunStore;
 import com.resolvedesk.agent.ResolverAgent;
 import com.resolvedesk.auth.CurrentUser;
+import com.resolvedesk.incident.Viewer;
 import com.resolvedesk.config.SettingsService;
 import com.resolvedesk.incident.IncidentIndex;
 import com.resolvedesk.incident.IncidentQuery;
@@ -92,7 +93,7 @@ public class TicketController {
         IncidentIndex.Filter f = new IncidentIndex.Filter(
                 category == null || category.isBlank() ? null : Ticket.Category.parse(category),
                 state == null || state.isBlank() ? null : Ticket.State.valueOf(state),
-                me.staff() ? null : me.id(), me.staff() ? assignee : null);
+                me.staff() ? null : me.id(), me.staff() ? assignee : null, Viewer.of(me));
         return index.list(f, Math.max(0, offset), Math.max(1, Math.min(limit, 500)));
     }
 
@@ -200,6 +201,26 @@ public class TicketController {
         return next;
     }
 
+    public record AccessChange(boolean restricted, List<String> groups) {}
+
+    /**
+     * Staff who can see a ticket choose who else may: public, or restricted to some groups. The rules never change
+     * it afterwards, and the change is noted on the ticket.
+     */
+    @PostMapping("/{number}/access")
+    public Ticket access(@PathVariable String number, @RequestBody AccessChange req) {
+        Person me = CurrentUser.get();
+        visible(number);
+        if (!me.staff()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only support staff can change who sees a ticket.");
+        }
+        Ticket t = tickets.setAccess(number, req.restricted(), req.groups(), me.name());
+        journal.add(number, TicketJournal.Kind.WORK_NOTE, me.id(), me.name(), me.role().name(), req.restricted()
+                ? "Restricted to " + String.join(", ", t.access().groups()) + " by " + me.name() + "."
+                : "Made visible to all support staff by " + me.name() + ".", "access");
+        return t;
+    }
+
     /** Comments, plus work notes for staff. */
     @GetMapping("/{number}/journal")
     public List<TicketJournal.Entry> journal(@PathVariable String number) {
@@ -271,11 +292,14 @@ public class TicketController {
         return out;
     }
 
-    /** The ticket, if the signed-in person may see it: staff see all, employees only their own. */
+    /**
+     * The ticket, if the signed-in person may see it: employees only their own, staff every ticket except restricted
+     * cases outside their groups.
+     */
     private Ticket visible(String number) {
         Ticket t = index.get(number);
         Person me = CurrentUser.get();
-        if (t == null || (!me.staff() && !me.id().equals(t.requesterId()))) {
+        if (t == null || (!me.staff() && !me.id().equals(t.requesterId())) || !Viewer.of(me).canSee(t)) {
             // Not found either way, so employees can't probe for other people's ticket numbers.
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket " + number + " doesn't exist.");
         }
@@ -321,12 +345,13 @@ public class TicketController {
     /** Ranked similar incidents only, without generating steps. */
     @PostMapping("/similar")
     public IncidentSearchResult similar(@Valid @RequestBody IncidentQuery q) {
-        return search.search(q);
+        return search.search(q, Viewer.of(CurrentUser.get()));
     }
 
     /** Streams "sources", "token" and "done" events, like /api/ask. */
     @PostMapping(value = "/suggest", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter suggest(@Valid @RequestBody IncidentQuery q) {
+        Viewer viewer = Viewer.of(CurrentUser.get());
         SseEmitter emitter = new SseEmitter(0L);
         AtomicBoolean cancelled = new AtomicBoolean();
         emitter.onCompletion(() -> cancelled.set(true));
@@ -334,7 +359,7 @@ public class TicketController {
         emitter.onTimeout(() -> cancelled.set(true));
         pool.submit(() -> {
             try {
-                resolution.resolve(q, (name, data) -> send(emitter, name, data, cancelled), cancelled::get);
+                resolution.resolve(q, viewer, (name, data) -> send(emitter, name, data, cancelled), cancelled::get);
             } catch (ClientGone e) {
                 // Nothing to tell a client that left.
             } catch (RuntimeException e) {

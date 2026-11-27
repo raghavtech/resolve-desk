@@ -2,6 +2,7 @@ package com.resolvedesk.eval;
 
 import com.resolvedesk.config.AppSettings;
 import com.resolvedesk.config.SettingsService;
+import com.resolvedesk.incident.AccessPolicy;
 import com.resolvedesk.incident.ChangeService;
 import com.resolvedesk.incident.IncidentIndex;
 import com.resolvedesk.incident.IncidentSearchService;
@@ -66,7 +67,7 @@ final class Sandbox implements AutoCloseable {
             dir = Files.createTempDirectory("resolvedesk-eval-");
             Sandbox s = new Sandbox(dir, base, ollama, reranker, redactor);
             try {
-                TicketService.ImportReport t = new TicketService(s.incidents).importSample(true);
+                TicketService.ImportReport t = new TicketService(s.incidents, new AccessPolicy(s.settings)).importSample(true);
                 t.errors().forEach(e -> s.warnings.add("Sample tickets: " + e));
                 KnowledgeService.ImportReport k = new KnowledgeService(s.settings, s.knowledge, s.incidents, s.search,
                         ollama).importSample();

@@ -132,6 +132,19 @@ Detection is rules, not a model: fast, predictable and testable, but it can miss
 
 API (admin): `GET/PUT /api/privacy`, `POST /api/privacy/test` (`{"text": "...", "config": {...}}`).
 
+## Restricted cases: permission-aware retrieval
+
+Masking hides details; restriction hides the whole case. A sensitive HR ticket, such as medical leave, a harassment complaint or a salary dispute, is **restricted** the moment it's filed. Only its requester, its assignee and the support groups it's shared with can see it, in ticket lists, on its page, on the dashboard, in the approval queue, and in every search.
+
+- **Filtered before retrieval.** Restricted tickets carry access fields in the Lucene index, and every search runs *as* someone: the employee for similar-incident lookups, the requester when the AI specialist works their ticket (so it can't learn from or paraphrase a case they couldn't open), staff for suggestions, and nobody (public tickets only) for knowledge drafts and triage votes. The filter is part of the Lucene query, so a hidden case is never retrieved, reranked or sent to a model. Filtering after retrieval would still let it shape the results.
+- **Classified by rules,** under Privacy > Restricted cases. The defaults are medical and health (HR Operations and Benefits), conduct and grievances (HR Operations), and pay disputes and compensation (Payroll). Each rule has phrases matched as whole words, optional categories, and the groups to share with. New and changed tickets follow the rules at once; **Apply to existing tickets** reruns them over the rest.
+- **People decide too.** Staff who can see a ticket can make it public or restrict it to chosen groups (**Who can see this?** on the ticket page). A person's choice is noted on the ticket and the rules never override it.
+- **No automatic admin access.** The IT admin runs the system but isn't in HR's groups, so they don't see HR's restricted cases.
+- **Routing follows access.** The AI specialist routes a restricted case only to a group that may see it.
+- The sample data includes three restricted cases: HRC0010011 (medical leave), HRC0010012 (a harassment complaint) and HRC0010013 (a salary review).
+
+API: `POST /api/tickets/{number}/access` (`{"restricted": true, "groups": ["HR Operations"]}`), `GET/PUT /api/privacy/access`, `POST /api/privacy/access/apply`.
+
 ## Knowledge base
 
 The **Knowledge** page holds the company's documented fixes for specific issues. Each article has a title, symptoms, an optional cause, numbered steps, keywords, and optionally a product, location and valid-to date. Articles move through **Draft → In review → Published → Retired**. **Search uses an article only while it is published, active and within its valid-to date.** The valid-to date is checked on every search, so an article expires without anyone touching it.
@@ -202,7 +215,7 @@ On llama3.2:3b a run takes 15 to 30 seconds, plus about 15 seconds for each rese
 
 ## Evaluation harness
 
-The evaluation harness measures the ticket pipeline against a **golden set**: 26 new tickets worded differently from the sample data, in [eval/golden-set.json](src/main/resources/eval/golden-set.json). Each one lists the sources a correct answer should use (grade 2 for the current fix, grade 1 for a related one), the outdated fixes it should avoid, phrases a correct answer contains, phrases from outdated fixes it must not contain, and a reference fix in a senior agent's words. Two of the tickets have no fix at all, so the right answer is to hand them to a person. A third of the tickets leave the product blank, as real ones often do.
+The evaluation harness measures the ticket pipeline against a **golden set**: 27 new tickets worded differently from the sample data, in [eval/golden-set.json](src/main/resources/eval/golden-set.json). Each one lists the sources a correct answer should use (grade 2 for the current fix, grade 1 for a related one), the outdated fixes it should avoid, phrases a correct answer contains, phrases from outdated fixes it must not contain, and a reference fix in a senior agent's words. Three of the tickets have no public fix, so the right answer is to hand them to a person. A third of the tickets leave the product blank, as real ones often do.
 
 Each run builds a **sandbox**: the sample tickets, articles and change events indexed in a temporary folder, using your current settings, Ollama models and reranker. Your own tickets, articles and settings are never read or changed, and every run sees the same corpus.
 
@@ -213,9 +226,10 @@ Each run builds a **sandbox**: the sample tickets, articles and change events in
 | Coverage | Whether "documented" or "undocumented" was judged correctly |
 | Context | Recall (current fixes that reached the prompt), precision, whether an outdated source reached it, and its size |
 | Answers | Citation validity (cited numbers that were retrieved), citation relevance, cites an outdated source, step coverage, forbidden outdated steps, correct hand-off, and an LLM-as-judge grade from 1 to 5 |
+| Access | Leak: a restricted sample case reached the results, prompt or answer for an ordinary employee. Every golden ticket is searched as one. Must be 0 |
 | Privacy | Leak: any of the personal details seeded into the sample tickets came out of search, reached the prompt, or appeared in an answer. Must be 0 |
 
-**Ablations** switch one stage at a time the other way from your settings and show each metric's change from the baseline. The stages are rewriting, expansion, reranking, recency, change awareness, PII masking, metadata matching, compression, superseding outdated incidents, and article priority. The sandbox loads the sample change events too. Each ticket is rewritten once per run and the rewrites are reused by every variant, so a change comes only from the stage that was switched. Answers are generated for the baseline only, unless you pass `answerAblations`.
+**Ablations** switch one stage at a time the other way from your settings and show each metric's change from the baseline. The stages are rewriting, expansion, reranking, recency, change awareness, permission-aware retrieval, PII masking, metadata matching, compression, superseding outdated incidents, and article priority. The sandbox loads the sample change events too. Each ticket is rewritten once per run and the rewrites are reused by every variant, so a change comes only from the stage that was switched. Answers are generated for the baseline only, unless you pass `answerAblations`.
 
 Run it from Maven (it needs Ollama, and takes a few minutes with answers):
 

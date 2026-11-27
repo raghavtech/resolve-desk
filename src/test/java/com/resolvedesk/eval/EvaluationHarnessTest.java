@@ -110,6 +110,9 @@ class EvaluationHarnessTest {
         // Seeded personal details never leave search; with masking off, they do.
         assertThat(m.get("privacy.leak")).isZero();
         assertThat(variant(r, "privacy").delta().get("privacy.leak")).isPositive();
+        // Restricted HR cases never reach an ordinary employee; with the access filter off, they do.
+        assertThat(m.get("access.leak")).isZero();
+        assertThat(variant(r, "access").delta().get("access.leak")).isPositive();
 
         EvalReport.CaseResult vpn = r.cases().stream().filter(c -> c.id().equals("vpn-home")).findFirst().orElseThrow();
         assertThat(vpn.documented()).isTrue();

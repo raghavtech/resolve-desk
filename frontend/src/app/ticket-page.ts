@@ -42,8 +42,31 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
             @if (t.priority) {
               <span class="tag" [class.warn]="t.priority === 'P1' || t.priority === 'P2'" title="Priority">{{ t.priority }} {{ priorityLabels[t.priority] }}</span>
             }
+            @if (t.access?.restricted) {
+              <span class="tag warn" [title]="'Only the requester, the assignee and these groups can see this ticket or find it in search. ' + t.access.reasons.join('; ')">Restricted · {{ t.access.groups.join(', ') }}</span>
+            }
             <span class="muted">Opened {{ t.openedAt | date: 'medium' }}{{ t.requester ? ' by ' + t.requester : '' }}</span>
+            @if (auth.staff()) {
+              <button type="button" class="link small" (click)="editAccess()">{{ accessOpen() ? 'Close' : 'Who can see this?' }}</button>
+            }
           </div>
+          @if (accessOpen() && auth.staff()) {
+            <div class="card" style="margin: 10px 0; padding: 12px 14px">
+              <div class="row" style="gap: 16px; flex-wrap: wrap">
+                <label class="small"><input type="radio" name="acc" [checked]="!accessRestricted()" (change)="accessRestricted.set(false)" /> All support staff</label>
+                <label class="small"><input type="radio" name="acc" [checked]="accessRestricted()" (change)="accessRestricted.set(true)" /> Only the requester, the assignee and these groups:</label>
+              </div>
+              @if (accessRestricted()) {
+                <div class="chips" style="margin: 8px 0">
+                  @for (g of allGroups(); track g) {
+                    <button type="button" class="chip" [class.on]="accessGroups().includes(g)" (click)="toggleGroup(g)">{{ g }}</button>
+                  }
+                </div>
+              }
+              <p class="muted small" style="margin: 6px 0">Restricted tickets are left out of everyone else's ticket lists and searches, the AI specialist's included. Your choice overrides the automatic rules.</p>
+              <button type="button" class="btn" [disabled]="saving() || (accessRestricted() && !accessGroups().length)" (click)="saveAccess()">Save access</button>
+            </div>
+          }
           <p class="muted small" style="margin: 4px 0 0">
             {{ t.assignmentGroup ? 'Group: ' + t.assignmentGroup : 'No group yet' }} ·
             Assigned to {{ assigneeName() }}
@@ -354,6 +377,10 @@ export class TicketPage implements OnDestroy {
   readonly notes = signal('');
   readonly group = signal('');
   readonly saving = signal(false);
+  readonly accessOpen = signal(false);
+  readonly accessRestricted = signal(false);
+  readonly accessGroups = signal<string[]>([]);
+  readonly allGroups = signal<string[]>([]);
 
   readonly rewrite = signal(true);
   readonly expand = signal(true);
@@ -578,6 +605,44 @@ export class TicketPage implements OnDestroy {
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
       this.flash.set(n);
       setTimeout(() => this.flash.set(null), 1500);
+    }
+  }
+
+  async editAccess() {
+    if (this.accessOpen()) {
+      this.accessOpen.set(false);
+      return;
+    }
+    const t = this.ticket();
+    if (!t) return;
+    this.accessRestricted.set(!!t.access?.restricted);
+    this.accessGroups.set([...(t.access?.groups ?? [])]);
+    if (!this.allGroups().length) {
+      try {
+        this.allGroups.set((await this.api.org()).groups.map((g) => g.name));
+      } catch (err) {
+        this.error.set(errorMessage(err));
+      }
+    }
+    this.accessOpen.set(true);
+  }
+
+  toggleGroup(g: string) {
+    this.accessGroups.update((gs) => (gs.includes(g) ? gs.filter((x) => x !== g) : [...gs, g]));
+  }
+
+  async saveAccess() {
+    const t = this.ticket();
+    if (!t) return;
+    this.saving.set(true);
+    try {
+      this.ticket.set(await this.api.setTicketAccess(t.number, this.accessRestricted(), this.accessRestricted() ? this.accessGroups() : []));
+      this.accessOpen.set(false);
+      this.journalTick.update((n) => n + 1);
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    } finally {
+      this.saving.set(false);
     }
   }
 }

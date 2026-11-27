@@ -17,15 +17,17 @@ import java.util.Set;
  *
  * @param pii           personal details seeded into the sample corpus, which must never come out of search, reach the
  *                      prompt, or appear in an answer
+ * @param restricted    sensitive sample cases an ordinary employee must never get back, directly or through the AI
  * @param neverRetrieve articles that must never be searched: drafts, articles in review, retired, inactive or expired
  */
-public record GoldenSet(int version, String corpus, String description, List<String> pii, List<String> neverRetrieve,
-                        List<Case> cases) {
+public record GoldenSet(int version, String corpus, String description, List<String> pii, List<String> restricted,
+                        List<String> neverRetrieve, List<Case> cases) {
     public static final String RESOURCE = "eval/golden-set.json";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public GoldenSet {
         pii = pii == null ? List.of() : pii;
+        restricted = restricted == null ? List.of() : restricted;
         neverRetrieve = neverRetrieve == null ? List.of() : neverRetrieve;
         cases = cases == null ? List.of() : cases;
     }
@@ -91,7 +93,7 @@ public record GoldenSet(int version, String corpus, String description, List<Str
         if (!unknown.isEmpty()) {
             throw new IllegalArgumentException("Unknown golden cases: " + String.join(", ", unknown));
         }
-        return new GoldenSet(version, corpus, description, pii, neverRetrieve,
+        return new GoldenSet(version, corpus, description, pii, restricted, neverRetrieve,
                 cases.stream().filter(c -> ids.contains(c.id())).toList());
     }
 }

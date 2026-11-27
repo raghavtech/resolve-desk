@@ -11,7 +11,7 @@ public final class ReportFormatter {
 
     /** Metrics where a smaller number is better, so a negative delta is an improvement. */
     private static final List<String> LOWER_IS_BETTER = List.of("stale@", "unusableLeak", "context.outdated",
-            "context.chars", "citesOutdated", "answer.forbidden", "privacy.leak");
+            "context.chars", "citesOutdated", "answer.forbidden", "privacy.leak", "access.leak");
 
     public static boolean lowerIsBetter(String metric) {
         return LOWER_IS_BETTER.stream().anyMatch(metric::contains);

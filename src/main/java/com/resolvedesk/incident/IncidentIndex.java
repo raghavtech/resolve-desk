@@ -58,6 +58,12 @@ public class IncidentIndex extends LuceneStore {
     static final String ASSIGNED_TO = "assigned_to";
     static final String OPENED = "opened";
     static final String RESOLVED = "resolved";
+    /** "restricted" on restricted tickets only, so tickets indexed before access existed read as public. */
+    static final String ACCESS = "access";
+    /** Lowercase names of the groups a restricted ticket is shared with. */
+    static final String ALLOWED_GROUP = "allowed_group";
+    private static final String ACCESS_JSON = "access_json";
+    private static final tools.jackson.databind.json.JsonMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final Map<Ticket.Category, Integer> lastNumber = new EnumMap<>(Ticket.Category.class);
 
@@ -123,9 +129,16 @@ public class IncidentIndex extends LuceneStore {
         });
     }
 
-    /** Null fields match everything. */
-    public record Filter(Ticket.Category category, Ticket.State state, String requesterId, String assignedTo) {
-        public static final Filter ALL = new Filter(null, null, null, null);
+    /**
+     * Null fields match everything. A null viewer sees every ticket, for internal jobs such as dashboard counts;
+     * anything shown to a person passes theirs.
+     */
+    public record Filter(Ticket.Category category, Ticket.State state, String requesterId, String assignedTo, Viewer viewer) {
+        public static final Filter ALL = new Filter(null, null, null, null, null);
+
+        public Filter(Ticket.Category category, Ticket.State state, String requesterId, String assignedTo) {
+            this(category, state, requesterId, assignedTo, null);
+        }
     }
 
     /** Newest first. Null filters match everything. */
@@ -173,6 +186,9 @@ public class IncidentIndex extends LuceneStore {
         }
         if (f.assignedTo() != null) {
             b.add(new TermQuery(new Term(ASSIGNED_TO, f.assignedTo())), BooleanClause.Occur.FILTER);
+        }
+        if (f.viewer() != null && !f.viewer().unrestricted()) {
+            b.add(f.viewer().filter(), BooleanClause.Occur.FILTER);
         }
         return b.build();
     }
@@ -250,6 +266,15 @@ public class IncidentIndex extends LuceneStore {
         if (t.assignedTo() != null) {
             d.add(new StringField(ASSIGNED_TO, t.assignedTo(), Field.Store.YES));
         }
+        if (t.access().restricted()) {
+            d.add(new StringField(ACCESS, "restricted", Field.Store.NO));
+            for (String g : t.access().groups()) {
+                d.add(new StringField(ALLOWED_GROUP, key(g), Field.Store.NO));
+            }
+        }
+        if (t.access() != Ticket.Access.PUBLIC) {
+            d.add(new StoredField(ACCESS_JSON, JSON.writeValueAsString(t.access())));
+        }
         d.add(new LongField(OPENED, t.openedAt().toEpochMilli(), Field.Store.YES));
         if (t.resolvedAt() != null) {
             d.add(new LongField(RESOLVED, t.resolvedAt().toEpochMilli(), Field.Store.YES));
@@ -266,6 +291,7 @@ public class IncidentIndex extends LuceneStore {
                 Instant.ofEpochMilli(d.getField(OPENED).numericValue().longValue()),
                 resolved == null ? null : Instant.ofEpochMilli(resolved.numericValue().longValue()),
                 d.get(SUBCATEGORY), d.get(PRIORITY) == null ? null : Ticket.Priority.valueOf(d.get(PRIORITY)),
-                d.get(REQUESTER_ID), d.get(ASSIGNED_TO));
+                d.get(REQUESTER_ID), d.get(ASSIGNED_TO),
+                d.get(ACCESS_JSON) == null ? Ticket.Access.PUBLIC : JSON.readValue(d.get(ACCESS_JSON), Ticket.Access.class));
     }
 }

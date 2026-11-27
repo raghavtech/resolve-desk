@@ -27,10 +27,32 @@ public class PrivacyController {
 
     private final SettingsService settings;
     private final PiiRedactor redactor;
+    private final com.resolvedesk.incident.TicketService tickets;
 
-    public PrivacyController(SettingsService settings, PiiRedactor redactor) {
+    public PrivacyController(SettingsService settings, PiiRedactor redactor, com.resolvedesk.incident.TicketService tickets) {
         this.settings = settings;
         this.redactor = redactor;
+        this.tickets = tickets;
+    }
+
+    /** Which tickets are restricted, and to whom. */
+    @GetMapping("/access")
+    public AppSettings.Access access() {
+        return settings.get().access;
+    }
+
+    /** Saves the rules. New and changed tickets follow them at once; run apply for the ones already there. */
+    @PutMapping("/access")
+    public AppSettings.Access saveAccess(@Valid @RequestBody AppSettings.Access access) {
+        AppSettings next = JSON.readValue(JSON.writeValueAsString(settings.get()), AppSettings.class);
+        next.access = access;
+        return settings.update(next).access;
+    }
+
+    /** Runs the rules over existing tickets, except those a person set by hand. */
+    @PostMapping("/access/apply")
+    public Map<String, Integer> applyAccess() {
+        return Map.of("restricted", tickets.reapplyAccess());
     }
 
     @GetMapping

@@ -198,7 +198,16 @@ public class IncidentSearchService {
         }
     }
 
+    /** As someone with no special access: public tickets only. */
     public IncidentSearchResult search(IncidentQuery q) {
+        return search(q, Viewer.PUBLIC);
+    }
+
+    /**
+     * @param viewer who the results are for. Restricted tickets they can't see are filtered out in the Lucene query
+     *               itself, so they are never retrieved, reranked, or sent to a model.
+     */
+    public IncidentSearchResult search(IncidentQuery q, Viewer viewer) {
         AppSettings cfg = settings.get();
         AppSettings.Incidents ic = cfg.incidents;
         boolean rerank = q.rerank() != null ? q.rerank() : ic.rerankEnabled;
@@ -206,26 +215,26 @@ public class IncidentSearchService {
         var scoring = new IncidentSearchResult.Scoring(rerank, recency, ic.recencyHalfLifeDays, ic.recencyWeight,
                 ic.maxAgeDays, ic.metadataMode.name(), ic.metadataWeight, ic.changeAwareEnabled, ic.changeWeight);
         // Each store is read under its own lock. Either may be empty, and the search runs on whatever exists.
-        IncidentSearchResult r = index.withSearcher(null, incidents -> withKnowledge(q, cfg, rerank, recency, scoring, incidents));
-        return r != null ? r : withKnowledge(q, cfg, rerank, recency, scoring, null);
+        IncidentSearchResult r = index.withSearcher(null, incidents -> withKnowledge(q, viewer, cfg, rerank, recency, scoring, incidents));
+        return r != null ? r : withKnowledge(q, viewer, cfg, rerank, recency, scoring, null);
     }
 
-    private IncidentSearchResult withKnowledge(IncidentQuery q, AppSettings cfg, boolean rerank, boolean recency,
+    private IncidentSearchResult withKnowledge(IncidentQuery q, Viewer viewer, AppSettings cfg, boolean rerank, boolean recency,
                                                IncidentSearchResult.Scoring scoring, IndexSearcher incidents) {
         IncidentSearchResult r = cfg.knowledge.enabled
-                ? knowledge.withSearcher(null, articles -> run(q, cfg, rerank, recency, scoring, incidents, articles))
+                ? knowledge.withSearcher(null, articles -> run(q, viewer, cfg, rerank, recency, scoring, incidents, articles))
                 : null;
         if (r != null) {
             return r;
         }
         try {
-            return run(q, cfg, rerank, recency, scoring, incidents, null);
+            return run(q, viewer, cfg, rerank, recency, scoring, incidents, null);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    private IncidentSearchResult run(IncidentQuery q, AppSettings cfg, boolean rerank, boolean recency,
+    private IncidentSearchResult run(IncidentQuery q, Viewer viewer, AppSettings cfg, boolean rerank, boolean recency,
                                      IncidentSearchResult.Scoring scoring, IndexSearcher incidentSearcher,
                                      IndexSearcher articleSearcher) throws IOException {
         long started = System.currentTimeMillis();
@@ -300,7 +309,13 @@ public class IncidentSearchService {
                     IncidentIndex.SHORT, ic.shortDescriptionBoost,
                     IncidentIndex.DESCRIPTION, ic.descriptionBoost,
                     IncidentIndex.RESOLUTION, ic.resolutionBoost);
-            Query filter = incidentFilter(category, ic, metadata, q.excludeNumber(), now);
+            Query filter = incidentFilter(category, ic, metadata, q.excludeNumber(), now,
+                    cfg.access.enabled ? viewer : Viewer.SYSTEM);
+            if (cfg.access.enabled && !viewer.unrestricted()) {
+                // No count: it would tell the viewer how many hidden cases look like their ticket.
+                trace.add(new SearchResult.Stage("Access filter", 0, 0, "searching as " + viewer.label()
+                        + ": restricted cases only within the viewer's own groups"));
+            }
             if (ic.metadataMode == AppSettings.MetadataMode.FILTER && !metadata.isEmpty()) {
                 trace.add(new SearchResult.Stage("Metadata filter", incidentSearcher.count(filter), 0,
                         String.join(", ", metadata.byField().values())));
@@ -572,7 +587,7 @@ public class IncidentSearchService {
     }
 
     private static Query incidentFilter(Ticket.Category category, AppSettings.Incidents ic, Metadata metadata,
-                                        String excludeNumber, Instant now) {
+                                        String excludeNumber, Instant now, Viewer viewer) {
         BooleanQuery.Builder b = new BooleanQuery.Builder()
                 .add(new TermQuery(new Term(IncidentIndex.SEARCHABLE, "1")), BooleanClause.Occur.FILTER);
         if (category != null && ic.sameCategoryOnly) {
@@ -590,6 +605,9 @@ public class IncidentSearchService {
         }
         if (excludeNumber != null && !excludeNumber.isBlank()) {
             b.add(new TermQuery(new Term(IncidentIndex.NUMBER, excludeNumber)), BooleanClause.Occur.MUST_NOT);
+        }
+        if (!viewer.unrestricted()) {
+            b.add(viewer.filter(), BooleanClause.Occur.FILTER);
         }
         return b.build();
     }

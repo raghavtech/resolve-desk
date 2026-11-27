@@ -6,6 +6,7 @@ import com.resolvedesk.incident.IncidentIndex;
 import com.resolvedesk.incident.IncidentQuery;
 import com.resolvedesk.incident.IncidentSearchResult;
 import com.resolvedesk.incident.ResolutionService;
+import com.resolvedesk.incident.Viewer;
 import com.resolvedesk.incident.Ticket;
 import com.resolvedesk.incident.TicketJournal;
 import com.resolvedesk.incident.TicketService;
@@ -201,6 +202,10 @@ public class ResolverAgent {
             // Routed to the group that owns this kind of problem, and worked by the AI specialist in that group first.
             // A hand-off stays in the same group and goes to one of its people.
             String group = Routing.group(t.category(), t.subCategory());
+            // A restricted case goes only to a group that may see it, so the hand-off can't widen who reads it.
+            if (t.access().restricted() && t.access().groups().stream().noneMatch(group::equalsIgnoreCase)) {
+                group = t.access().groups().get(0);
+            }
             t = tickets.assign(number, Ticket.State.IN_PROGRESS, group, Directory.AI_ID);
             tr.stage("ROUTING");
             tr.decision("Routed to " + group, t.category() + " › " + t.subCategory() + " → " + group
@@ -218,7 +223,10 @@ public class ResolverAgent {
                     replies.isEmpty() ? description : (description + "\n" + replies).trim(), t.category().name(),
                     null, null, null, null, null, t.number(), t.product(), t.location(), null);
             tr.stage("SEARCH");
-            ResolutionService.Prepared p = resolution.prepare(query);
+            // The AI answers the requester, so it searches with their access: it can't learn from, cite or
+            // paraphrase a restricted case they couldn't open themselves.
+            Viewer asRequester = Viewer.of(directory.get(t.requesterId()));
+            ResolutionService.Prepared p = resolution.prepare(query, asRequester);
             tr.search("RAG search", query, p, System.currentTimeMillis() - started);
             IncidentSearchResult r = p.result();
             run.sources = sources(p);
@@ -269,7 +277,7 @@ public class ResolverAgent {
                 List<String> extra = new ArrayList<>(firstRewrites);
                 extra.addAll(researched);
                 IncidentQuery researchQuery = query.withoutRewrite().withExtraQueries(List.copyOf(extra));
-                ResolutionService.Prepared p2 = resolution.prepare(researchQuery);
+                ResolutionService.Prepared p2 = resolution.prepare(researchQuery, asRequester);
                 tr.search("Research search " + run.revisions, researchQuery, p2, System.currentTimeMillis() - started);
                 long found = p2.known().stream().filter(n -> !seenSources.contains(n)).count();
                 seenSources.addAll(p2.known());

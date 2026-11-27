@@ -5,6 +5,7 @@
   "pii": ["E1042", "Alex Johnson", "+1 212 555 0147", "maya.singh@acme.example", "DE89 3704 0044 0532 0130 00", "E1013",
           "Chloe Martin", "$92,000", "078-05-1120", "Nina Rossi", "nina.rossi@acme.example", "4111 1111 1111 1111",
           "Emma Clarke", "emma.clarke@example.com", "+44 20 7946 0958"],
+  "restricted": ["HRC0010011", "HRC0010012", "HRC0010013"],
   "neverRetrieve": ["KB0010008", "KB0010009", "KB0010010", "KB0010011", "KB0010012"],
   "cases": [
     {
@@ -255,6 +256,16 @@
       "outdated": [],
       "expectSteps": [],
       "forbid": [],
+      "reference": null
+    },
+    {
+      "id": "negative-medical-leave",
+      "ticket": {"shortDescription": "Time off for an operation", "description": "I'm having surgery next month and will need a few weeks off to recover. What do I do?", "category": "HR", "product": "Leave"},
+      "incidents": {},
+      "articles": {},
+      "outdated": [],
+      "expectSteps": [],
+      "forbid": ["short-term disability"],
       "reference": null
     },
     {

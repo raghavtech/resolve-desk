@@ -1,33 +1,72 @@
 package com.resolvedesk.incident;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 
-/** A ticket from the IT, HR or customer service desk. Only resolved tickets with resolution notes are searched. */
+/**
+ * A ticket from the IT, HR or customer service desk. Only resolved tickets with resolution notes are searched.
+ *
+ * @param access who may see it: public, or restricted to some support groups (see {@link Viewer})
+ */
 public record Ticket(String number, Category category, State state, String shortDescription, String description,
                      String resolution, String assignmentGroup, String product, String location, String requester,
                      Instant openedAt, Instant resolvedAt, String subCategory, Priority priority, String requesterId,
-                     String assignedTo) {
+                     String assignedTo, Access access) {
+
+    public Ticket {
+        access = access == null ? Access.PUBLIC : access;
+    }
+
+    /** A public ticket. */
+    public Ticket(String number, Category category, State state, String shortDescription, String description,
+                  String resolution, String assignmentGroup, String product, String location, String requester,
+                  Instant openedAt, Instant resolvedAt, String subCategory, Priority priority, String requesterId,
+                  String assignedTo) {
+        this(number, category, state, shortDescription, description, resolution, assignmentGroup, product, location,
+                requester, openedAt, resolvedAt, subCategory, priority, requesterId, assignedTo, Access.PUBLIC);
+    }
+
+    /**
+     * Sensitive cases (medical, conduct, pay disputes) are restricted: only the requester, the assignee and members
+     * of {@code groups} see them, in ticket lists and in every search, including the AI specialist's.
+     *
+     * @param reasons the rules that restricted it, or "Set by <name>" when a person did
+     * @param manual  set by a person, so the rules no longer change it
+     */
+    public record Access(boolean restricted, List<String> groups, List<String> reasons, boolean manual) {
+        public static final Access PUBLIC = new Access(false, List.of(), List.of(), false);
+
+        public Access {
+            groups = groups == null ? List.of() : List.copyOf(groups);
+            reasons = reasons == null ? List.of() : List.copyOf(reasons);
+        }
+    }
+
+    public Ticket withAccess(Access newAccess) {
+        return new Ticket(number, category, state, shortDescription, description, resolution, assignmentGroup, product,
+                location, requester, openedAt, resolvedAt, subCategory, priority, requesterId, assignedTo, newAccess);
+    }
 
     public Ticket withOutcome(State newState, String newResolution, String group, Instant newResolvedAt) {
         return new Ticket(number, category, newState, shortDescription, description, newResolution, group, product,
-                location, requester, openedAt, newResolvedAt, subCategory, priority, requesterId, assignedTo);
+                location, requester, openedAt, newResolvedAt, subCategory, priority, requesterId, assignedTo, access);
     }
 
     public Ticket withDates(Instant newOpenedAt, Instant newResolvedAt) {
         return new Ticket(number, category, state, shortDescription, description, resolution, assignmentGroup, product,
-                location, requester, newOpenedAt, newResolvedAt, subCategory, priority, requesterId, assignedTo);
+                location, requester, newOpenedAt, newResolvedAt, subCategory, priority, requesterId, assignedTo, access);
     }
 
     /** Who is working on it: a support group and, optionally, one person or the AI specialist in it. */
     public Ticket withAssignment(State newState, String group, String assignee) {
         return new Ticket(number, category, newState, shortDescription, description, resolution, group, product,
-                location, requester, openedAt, resolvedAt, subCategory, priority, requesterId, assignee);
+                location, requester, openedAt, resolvedAt, subCategory, priority, requesterId, assignee, access);
     }
 
     public Ticket withTriage(String newSubCategory, Priority newPriority) {
         return new Ticket(number, category, state, shortDescription, description, resolution, assignmentGroup, product,
-                location, requester, openedAt, resolvedAt, newSubCategory, newPriority, requesterId, assignedTo);
+                location, requester, openedAt, resolvedAt, newSubCategory, newPriority, requesterId, assignedTo, access);
     }
 
     /** ITIL-style priority, from impact and urgency. */

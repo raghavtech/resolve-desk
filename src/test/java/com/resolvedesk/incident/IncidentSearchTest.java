@@ -831,4 +831,94 @@ class IncidentSearchTest {
         assertThat(search.maskExcept("Alex Johnson, call +1 212 555 0147 or Chloe Martin", "my number is +1 212 555 0147",
                 List.of("Alex Johnson"))).isEqualTo("Alex Johnson, call +1 212 555 0147 or [PERSON]");
     }
+
+
+    // ---- Restricted cases ---------------------------------------------------------------------------------------
+
+    private static Viewer person(String id, boolean staff, String... groups) {
+        return new Viewer(id, staff ? "staff" : "employee",
+                java.util.Arrays.stream(groups).map(LuceneStore::key).collect(java.util.stream.Collectors.toSet()), false);
+    }
+
+    @Test
+    void theRulesRestrictExactlyTheSensitiveSampleCases() {
+        TicketService guarded = new TicketService(index, new AccessPolicy(settings));
+        guarded.importSample(true);
+        Map<String, List<String>> restricted = new java.util.TreeMap<>();
+        index.all().stream().filter(t -> t.access().restricted()).forEach(t -> restricted.put(t.number(), t.access().groups()));
+        assertThat(restricted).containsExactly(
+                Map.entry("HRC0010011", List.of("HR Operations", "Benefits")),
+                Map.entry("HRC0010012", List.of("HR Operations")),
+                Map.entry("HRC0010013", List.of("Payroll")));
+        assertThat(index.get("HRC0010011").access().reasons()).containsExactly("Medical and health");
+        // Whole words only, and only in the rule's categories.
+        assertThat(AccessPolicy.matches("accessibility review", "disability")).isFalse();
+        assertThat(AccessPolicy.matches("my doctor's note", "doctor's note")).isTrue();
+        Ticket itTicket = new Ticket("INC1", Ticket.Category.IT, Ticket.State.NEW, "Medical device driver crash", null,
+                null, null, null, null, null, NOW, null, null, null, null, null);
+        assertThat(AccessPolicy.classify(itTicket, settings.get().access).restricted()).isFalse();
+    }
+
+    @Test
+    void searchNeverRetrievesCasesTheViewerCannotSee() {
+        new TicketService(index, new AccessPolicy(settings)).importSample(true);
+        IncidentQuery q = new IncidentQuery("Time off for surgery", "I need medical leave for an operation", "HR",
+                false, false, null, null, 20, null, null, null, null);
+        java.util.function.Function<Viewer, List<String>> found = v -> search.search(q, v).hits().stream()
+                .map(IncidentSearchResult.Hit::number).toList();
+
+        assertThat(found.apply(Viewer.PUBLIC)).doesNotContain("HRC0010011", "HRC0010012", "HRC0010013").isNotEmpty();
+        assertThat(found.apply(person("E2010", false))).doesNotContain("HRC0010011");
+        // HR Operations sees the medical and conduct cases, Payroll only the pay one, the IT admin none of them.
+        assertThat(found.apply(person("E1200", true, "HR Operations", "Benefits"))).contains("HRC0010011");
+        assertThat(found.apply(person("E1201", true, "Payroll"))).doesNotContain("HRC0010011", "HRC0010012");
+        assertThat(found.apply(person("E1100", true, "Service Desk", "Identity & Access"))).doesNotContain("HRC0010011");
+        assertThat(search.search(q, person("E1200", true, "HR Operations")).trace())
+                .anyMatch(st -> st.name().equals("Access filter") && st.detail().startsWith("searching as staff"));
+
+        // Switched off, everyone sees everything again.
+        AppSettings s = settings.get();
+        s.access.enabled = false;
+        settings.update(s);
+        assertThat(found.apply(Viewer.PUBLIC)).contains("HRC0010011");
+    }
+
+    @Test
+    void requestersSeeTheirOwnRestrictedTicketAndListsHideTheRest() {
+        TicketService guarded = new TicketService(index, new AccessPolicy(settings));
+        Ticket mine = guarded.create(new TicketService.NewTicket("Harassment by my team lead", "It happens in every meeting",
+                "HR", null, null, null), "E2011", "Maya Singh");
+        assertThat(mine.access().restricted()).isTrue();
+        Viewer maya = person("E2011", false);
+        assertThat(maya.canSee(mine)).isTrue();
+        assertThat(person("E2012", false).canSee(mine)).isFalse();
+        assertThat(person("E1101", true, "Service Desk").canSee(mine)).isFalse();
+        assertThat(index.list(new IncidentIndex.Filter(null, null, null, null, person("E1101", true, "Service Desk")), 0, 50)
+                .tickets()).noneMatch(t -> t.number().equals(mine.number()));
+        assertThat(index.list(new IncidentIndex.Filter(null, null, null, null, person("E1200", true, "HR Operations")), 0, 50)
+                .tickets()).anyMatch(t -> t.number().equals(mine.number()));
+        // Assigned to someone outside the groups, that one person can see it.
+        Ticket assigned = guarded.assign(mine.number(), Ticket.State.IN_PROGRESS, "HR Operations", "E1101");
+        assertThat(person("E1101", true, "Service Desk").canSee(assigned)).isTrue();
+    }
+
+    @Test
+    void aPersonsChoiceOutlastsTheRules() {
+        TicketService guarded = new TicketService(index, new AccessPolicy(settings));
+        Ticket t = guarded.create(new TicketService.NewTicket("Printer jam", "Paper stuck", "IT", null, null, null), "E2010", "Alex");
+        assertThat(t.access().restricted()).isFalse();
+        Ticket shared = guarded.setAccess(t.number(), true, List.of(" Service Desk ", ""), "Priya Raman");
+        assertThat(shared.access()).isEqualTo(new Ticket.Access(true, List.of("Service Desk"), List.of("Set by Priya Raman"), true));
+        assertThat(guarded.reapplyAccess()).isEqualTo(1);
+        assertThat(index.get(t.number()).access().restricted()).isTrue();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> guarded.setAccess(t.number(), true, List.of(), "x"))
+                .hasMessageContaining("at least one group");
+
+        // New rules reach existing tickets only when applied.
+        guarded.create(new TicketService.NewTicket("Badge photo update", "New photo for my badge", "HR", null, null, null), "E2010", "Alex");
+        AppSettings s = settings.get();
+        s.access.rules.get(0).phrases.add("badge photo");
+        settings.update(s);
+        assertThat(guarded.reapplyAccess()).isEqualTo(2);
+    }
 }

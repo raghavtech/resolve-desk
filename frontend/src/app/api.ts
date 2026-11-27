@@ -134,7 +134,12 @@ export interface Ticket {
   priority: Priority | null;
   requesterId: string | null;
   assignedTo: string | null;
+  /** Restricted tickets are seen only by the requester, the assignee and members of these groups. */
+  access: { restricted: boolean; groups: string[]; reasons: string[]; manual: boolean };
 }
+
+export interface AccessRule { name: string; phrases: string[]; categories: string[]; groups: string[]; enabled: boolean }
+export interface AccessConfig { enabled: boolean; rules: AccessRule[] }
 
 export type Priority = 'P1' | 'P2' | 'P3' | 'P4';
 export const PRIORITY_LABELS: Record<Priority, string> = { P1: 'Critical', P2: 'High', P3: 'Moderate', P4: 'Low' };
@@ -658,7 +663,7 @@ export interface EvalRequest {
 
 /** Metrics where a smaller number is better, so a drop is an improvement. */
 export function lowerIsBetter(metric: string): boolean {
-  return ['stale@', 'unusableLeak', 'context.outdated', 'context.chars', 'citesOutdated', 'answer.forbidden', 'privacy.leak'].some((m) => metric.includes(m));
+  return ['stale@', 'unusableLeak', 'context.outdated', 'context.chars', 'citesOutdated', 'answer.forbidden', 'privacy.leak', 'access.leak'].some((m) => metric.includes(m));
 }
 
 export function errorMessage(e: unknown): string {
@@ -793,6 +798,18 @@ export class Api {
   }
   dashboard(days = 14) {
     return firstValueFrom(this.http.get<Dashboard>(`/api/dashboard?days=${days}`));
+  }
+  accessRules() {
+    return firstValueFrom(this.http.get<AccessConfig>('/api/privacy/access'));
+  }
+  saveAccessRules(config: AccessConfig) {
+    return firstValueFrom(this.http.put<AccessConfig>('/api/privacy/access', config));
+  }
+  applyAccessRules() {
+    return firstValueFrom(this.http.post<{ restricted: number }>('/api/privacy/access/apply', null));
+  }
+  setTicketAccess(number: string, restricted: boolean, groups: string[]) {
+    return firstValueFrom(this.http.post<Ticket>(`/api/tickets/${encodeURIComponent(number)}/access`, { restricted, groups }));
   }
   privacy() {
     return firstValueFrom(this.http.get<{ config: PrivacyConfig; builtIns: PiiBuiltIn[] }>('/api/privacy'));

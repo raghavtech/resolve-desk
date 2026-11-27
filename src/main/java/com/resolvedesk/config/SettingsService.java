@@ -91,6 +91,14 @@ public class SettingsService {
                 throw new IllegalArgumentException("Two privacy rules are both called \"" + r.name.trim() + "\".");
             }
         }
+        for (AppSettings.AccessRule r : s.access.rules) {
+            if (r.phrases.stream().allMatch(String::isBlank)) {
+                throw new IllegalArgumentException("The access rule \"" + r.name.trim() + "\" needs at least one phrase.");
+            }
+            if (r.groups.stream().allMatch(String::isBlank)) {
+                throw new IllegalArgumentException("The access rule \"" + r.name.trim() + "\" needs at least one group to share with.");
+            }
+        }
         if (s.retrieval.vectorNumCandidates < s.retrieval.vectorTopK) {
             throw new IllegalArgumentException("Vector search candidates must be at least the vector top K.");
         }

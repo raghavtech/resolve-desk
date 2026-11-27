@@ -28,6 +28,7 @@ public class AppSettings {
     @Valid @NotNull public Knowledge knowledge = new Knowledge();
     @Valid @NotNull public Agent agent = new Agent();
     @Valid @NotNull public Privacy privacy = new Privacy();
+    @Valid @NotNull public Access access = new Access();
 
     public enum RetrievalMode { HYBRID, VECTOR, KEYWORD }
     public enum FusionMethod { RRF, WEIGHTED }
@@ -64,6 +65,43 @@ public class AppSettings {
         @NotNull public List<String> allowList = new ArrayList<>(List.of(
                 "servicedesk@acme.example", "*@support.acme.example", "hr@acme.example", "payroll@acme.example",
                 "privacy@acme.example", "+1 800 555 0100"));
+    }
+
+    /**
+     * Which tickets are restricted. A ticket matching a rule is seen only by its requester, its assignee and the
+     * rule's groups: in ticket lists, on its page, and in every search, the AI specialist's included.
+     */
+    public static class Access {
+        public boolean enabled = true;
+        @Valid @NotNull public List<AccessRule> rules = new ArrayList<>(List.of(
+                AccessRule.of("Medical and health", List.of("HR"), List.of("HR Operations", "Benefits"),
+                        "medical", "sick leave", "surgery", "diagnosis", "illness", "disability", "doctor's note",
+                        "mental health", "therapy", "accommodation", "hospital"),
+                AccessRule.of("Conduct and grievances", List.of("HR"), List.of("HR Operations"),
+                        "harassment", "grievance", "disciplinary", "misconduct", "investigation", "discrimination",
+                        "retaliation", "whistleblow", "termination", "dismissal", "performance improvement plan"),
+                AccessRule.of("Pay disputes and compensation", List.of("HR"), List.of("Payroll"),
+                        "salary review", "salary increase", "pay rise", "pay raise", "underpaid", "paid less",
+                        "pay discrepancy", "compensation review", "garnishment")));
+    }
+
+    /** Tickets that mention one of {@code phrases} (whole words, any case) are restricted to {@code groups}. */
+    public static class AccessRule {
+        @NotBlank @jakarta.validation.constraints.Size(max = 60) public String name = "";
+        @NotNull public List<String> phrases = new ArrayList<>();
+        /** IT, HR or CSM. Empty applies to every category. */
+        @NotNull public List<String> categories = new ArrayList<>();
+        @NotNull public List<String> groups = new ArrayList<>();
+        public boolean enabled = true;
+
+        static AccessRule of(String name, List<String> categories, List<String> groups, String... phrases) {
+            AccessRule r = new AccessRule();
+            r.name = name;
+            r.categories = new ArrayList<>(categories);
+            r.groups = new ArrayList<>(groups);
+            r.phrases = new ArrayList<>(List.of(phrases));
+            return r;
+        }
     }
 
     /** An admin's own kind of personal data, such as a badge or passport number. */

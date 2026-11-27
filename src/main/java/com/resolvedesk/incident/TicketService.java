@@ -20,10 +20,54 @@ public class TicketService {
     static final String SAMPLE = "incidents/sample-tickets.json";
 
     private final IncidentIndex index;
+    private final java.util.function.UnaryOperator<Ticket> access;
     private Supplier<Instant> clock = Instant::now;
 
+    /** Without access rules: every ticket stays as given. For tests and tools. */
     public TicketService(IncidentIndex index) {
         this.index = index;
+        this.access = t -> t;
+    }
+
+    /** Every ticket saved passes the access rules, so a sensitive case is restricted from the moment it exists. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public TicketService(IncidentIndex index, AccessPolicy access) {
+        this.index = index;
+        this.access = access::apply;
+    }
+
+    private int save(List<Ticket> tickets) {
+        return index.upsert(tickets.stream().map(access).toList());
+    }
+
+    /** Saves one ticket and returns it as stored, with its access worked out. */
+    private Ticket saveOne(Ticket t) {
+        Ticket stored = access.apply(t);
+        index.upsert(List.of(stored));
+        return stored;
+    }
+
+    /** A person's choice of who may see a ticket. Rules never change it afterwards. */
+    public Ticket setAccess(String number, boolean restricted, List<String> groups, String by) {
+        Ticket t = require(number);
+        List<String> g = groups == null ? List.of() : groups.stream().filter(x -> x != null && !x.isBlank()).map(String::trim).distinct().toList();
+        if (restricted && g.isEmpty()) {
+            throw new IllegalArgumentException("Choose at least one group to share a restricted ticket with.");
+        }
+        Ticket next = t.withAccess(restricted ? new Ticket.Access(true, g, List.of("Set by " + by), true)
+                : new Ticket.Access(false, List.of(), List.of("Made public by " + by), true));
+        index.upsert(List.of(next));
+        return next;
+    }
+
+    /** Runs the current rules over every ticket a person hasn't set by hand. Returns how many are restricted. */
+    public int reapplyAccess() {
+        List<Ticket> all = index.all();
+        List<Ticket> changed = all.stream().filter(t -> !t.access().manual()).filter(t -> !access.apply(t).equals(t)).toList();
+        if (!changed.isEmpty()) {
+            save(changed);
+        }
+        return (int) index.all().stream().filter(t -> t.access().restricted()).count();
     }
 
     void setClock(Supplier<Instant> clock) {
@@ -64,22 +108,19 @@ public class TicketService {
                 blankToNull(req.description()), null, null, blankToNull(req.product()), blankToNull(req.location()),
                 requesterName != null ? requesterName : blankToNull(req.requester()), clock.get(), null,
                 blankToNull(req.subCategory()), Ticket.Priority.parse(req.priority()), requesterId, null);
-        index.upsert(List.of(t));
-        return t;
+        return saveOne(t);
     }
 
     public Ticket assign(String number, Ticket.State state, String group, String assignee) {
         Ticket t = require(number);
         Ticket next = t.withAssignment(state, group, assignee);
-        index.upsert(List.of(next));
-        return next;
+        return saveOne(next);
     }
 
     public Ticket setTriage(String number, String subCategory, Ticket.Priority priority) {
         Ticket t = require(number);
         Ticket next = t.withTriage(subCategory, priority);
-        index.upsert(List.of(next));
-        return next;
+        return saveOne(next);
     }
 
     /** Resolves on behalf of whoever did the work, keeping them as the assignee. */
@@ -87,8 +128,7 @@ public class TicketService {
         Ticket t = require(number);
         Ticket done = t.withOutcome(Ticket.State.RESOLVED, resolution.trim(), group, clock.get())
                 .withAssignment(Ticket.State.RESOLVED, group, assignee);
-        index.upsert(List.of(done));
-        return done;
+        return saveOne(done);
     }
 
     private Ticket require(String number) {
@@ -109,8 +149,7 @@ public class TicketService {
                 // Either may be missing: a new ticket has no group, and the form's group field is optional.
                 blankToNull(req.assignmentGroup()) != null ? blankToNull(req.assignmentGroup()) : t.assignmentGroup(),
                 clock.get());
-        index.upsert(List.of(done));
-        return done;
+        return saveOne(done);
     }
 
     public Ticket reopen(String number) {
@@ -119,8 +158,7 @@ public class TicketService {
             throw new IllegalArgumentException("Ticket " + number + " doesn't exist.");
         }
         Ticket open = t.withOutcome(Ticket.State.IN_PROGRESS, t.resolution(), t.assignmentGroup(), null);
-        index.upsert(List.of(open));
-        return open;
+        return saveOne(open);
     }
 
     public ImportReport importFile(String filename, String content, boolean replace) {
@@ -173,7 +211,7 @@ public class TicketService {
     }
 
     private ImportReport write(List<Ticket> tickets, int rows, List<String> errors) {
-        int written = index.upsert(tickets);
+        int written = save(tickets);
         int searchable = (int) tickets.stream().filter(Ticket::searchable).count();
         return new ImportReport(rows, written, searchable, errors);
     }

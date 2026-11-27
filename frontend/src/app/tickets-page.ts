@@ -132,7 +132,7 @@ import {
                   <tr>
                     <td><a [routerLink]="['/tickets', t.number]" class="num">{{ t.number }}</a></td>
                     <td>{{ labels[t.category] }}@if (t.subCategory) {<div class="muted small">{{ t.subCategory }}</div>}</td>
-                    <td class="file-cell">{{ t.shortDescription }}@if (auth.staff() && t.requester) {<div class="muted small">{{ t.requester }}</div>}</td>
+                    <td class="file-cell">@if (t.access?.restricted) {<span class="tag warn" [title]="'Restricted to ' + t.access.groups.join(', ')" style="margin-right: 6px">Restricted</span>}{{ t.shortDescription }}@if (auth.staff() && t.requester) {<div class="muted small">{{ t.requester }}</div>}</td>
                     <td>{{ t.priority ? t.priority + ' ' + priorityLabels[t.priority] : '–' }}</td>
                     <td><span class="tag" [class.warn]="!isDone(t)">{{ stateLabels[t.state] }}</span></td>
                     <td>{{ assignee(t) }}@if (t.assignmentGroup) {<div class="muted small">{{ t.assignmentGroup }}</div>}</td>

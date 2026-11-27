@@ -72,10 +72,16 @@ public class ResolutionService {
         return search;
     }
 
+    /** As someone with no special access: public tickets only. */
     public Prepared prepare(IncidentQuery q) {
+        return prepare(q, Viewer.PUBLIC);
+    }
+
+    /** @param viewer who will read what this produces; restricted cases they can't see never reach the prompt */
+    public Prepared prepare(IncidentQuery q, Viewer viewer) {
         AppSettings cfg = settings.get();
         AppSettings.Incidents ic = cfg.incidents;
-        IncidentSearchResult result = search.search(q);
+        IncidentSearchResult result = search.search(q, viewer);
         String ticket = "Category: " + (q.category() == null || q.category().isBlank() ? "Unknown" : q.category())
                 + (q.product() == null || q.product().isBlank() ? "" : "\nProduct: " + q.product().trim())
                 + (q.location() == null || q.location().isBlank() ? "" : "\nLocation: " + q.location().trim())
@@ -135,8 +141,8 @@ public class ResolutionService {
     }
 
     /** Emits "sources", then "token" events, then "done". */
-    public void resolve(IncidentQuery q, BiConsumer<String, Object> emit, BooleanSupplier cancelled) {
-        generate(prepare(q), emit, cancelled);
+    public void resolve(IncidentQuery q, Viewer viewer, BiConsumer<String, Object> emit, BooleanSupplier cancelled) {
+        generate(prepare(q, viewer), emit, cancelled);
     }
 
     /** Streams an answer from context that was already prepared, so a caller that inspects it doesn't search twice. */

@@ -112,7 +112,11 @@ Time decay stands in for "the environment changed". Model the changes directly.
 
 Especially important for HR cases.
 
-### Permission-aware retrieval
+### Permission-aware retrieval (done)
+
+Implemented: `Ticket.Access`, `Viewer` (a Lucene filter and the same rule in code), `AccessPolicy` rules on the Privacy
+page, per-ticket access for staff, and an `access.leak` metric. Articles have no access levels yet; they are curated
+and published for everyone.
 
 - HR cases about pay, disciplinary issues or medical leave must not reach the context of other employees or IT
   agents.

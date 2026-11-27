@@ -95,7 +95,9 @@ public class DashboardController {
         }
         out.put("daily", series);
 
-        out.put("oldestOpen", open.stream().sorted(Comparator.comparing(Ticket::openedAt)).limit(5).toList());
+        // Counts include every ticket; lists that show a ticket's words only show the ones this person may open.
+        com.resolvedesk.incident.Viewer me = com.resolvedesk.incident.Viewer.of(com.resolvedesk.auth.CurrentUser.get());
+        out.put("oldestOpen", open.stream().filter(me::canSee).sorted(Comparator.comparing(Ticket::openedAt)).limit(5).toList());
         out.put("ai", ai(all));
         return out;
     }
@@ -132,7 +134,7 @@ public class DashboardController {
         Map<String, Ticket> tickets = new LinkedHashMap<>();
         all.forEach(t -> tickets.put(t.number(), t));
         out.put("recent", latest.stream().sorted(Comparator.comparing((AgentRun r) -> r.updatedAt).reversed()).limit(8)
-                .map(r -> new Recent(r.ticket, tickets.containsKey(r.ticket) ? tickets.get(r.ticket).shortDescription() : null,
+                .map(r -> new Recent(r.ticket, tickets.containsKey(r.ticket) ? shown(tickets.get(r.ticket)) : null,
                         r.status.name(), r.critique == null ? null : r.critique.score(), r.updatedAt,
                         r.handoff == null ? null : r.handoff.assigneeName() != null ? r.handoff.assigneeName() : r.handoff.group()))
                 .toList());
@@ -143,5 +145,10 @@ public class DashboardController {
         return new Row(key, label, ts.stream().filter(t -> t.state() == Ticket.State.NEW).count(),
                 ts.stream().filter(t -> t.state() == Ticket.State.IN_PROGRESS).count(),
                 ts.stream().filter(t -> t.state().done()).count());
+    }
+
+    private static String shown(Ticket t) {
+        return com.resolvedesk.incident.Viewer.of(com.resolvedesk.auth.CurrentUser.get()).canSee(t)
+                ? t.shortDescription() : "Restricted case";
     }
 }
