@@ -40,6 +40,15 @@ public class CallController {
 
     public record Heard(String heard, long millis, CallSession call) {}
 
+    /** The built-in script lines and the fixed disclosure, for the Voice assistant page. */
+    @GetMapping("/script")
+    public java.util.Map<String, Object> script() {
+        if (!CurrentUser.get().staff()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only support staff can see the script.");
+        }
+        return java.util.Map.of("defaults", CallService.DEFAULT_LINES);
+    }
+
     /** The installed voices, for Settings. */
     @GetMapping("/voices")
     public List<com.resolvedesk.call.VoiceClient.Voice> voices() {

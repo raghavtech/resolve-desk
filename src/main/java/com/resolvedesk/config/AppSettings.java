@@ -189,6 +189,64 @@ public class AppSettings {
          * assistant asks the caller to say it again instead of guessing.
          */
         @DecimalMin("-3") @DecimalMax("0") public double minConfidence = -1.0;
+
+        // ---- The voice assistant: persona, how it talks, its tools and behaviour (the Voice assistant page) ----
+
+        /** The name it introduces itself with, like "Ava". Blank: "your AI assistant". */
+        @NotNull @jakarta.validation.constraints.Size(max = 40) public String assistantName = "";
+        /**
+         * Guidance for the model on tone and what to ask, used when it reads the caller's problem and asks clarifying
+         * questions. It can't change verification, account rules or the disclosure.
+         */
+        @NotNull @jakarta.validation.constraints.Size(max = 4000) public String instructions = "";
+        @Valid @NotNull public Script script = new Script();
+        @Valid @NotNull public Tools tools = new Tools();
+        /** When the assistant reads the caller's problem back before acting. */
+        @NotNull public ReadBack readBack = ReadBack.WHEN_UNCLEAR;
+        /** Phrases, besides the built-in ones, that mean the caller wants a person. */
+        @NotNull public java.util.List<String> transferPhrases = new java.util.ArrayList<>();
+        /** Topics the assistant doesn't handle, with what it says instead. */
+        @Valid @NotNull public java.util.List<Redirect> redirects = new java.util.ArrayList<>();
+    }
+
+    public enum ReadBack { NEVER, WHEN_UNCLEAR, ALWAYS }
+
+    /** What the assistant can do on a call. Verifying callers and passing them to a person are always on. */
+    public static class Tools {
+        /** Unlock the caller's account or send a reset link during the call. Off: those need a person. */
+        public boolean accountActions = true;
+        /** File a ticket for the problem. Off: the caller is passed to a person with the problem noted. */
+        public boolean fileTickets = true;
+        /** Guide the caller through the steps one at a time. Off: the steps are read once and left on the ticket. */
+        public boolean walkThrough = true;
+        /** Tell callers the status of their open tickets when they ask. */
+        public boolean ticketStatus = true;
+    }
+
+    /** A topic the assistant redirects: any of the keywords in what the caller says, and what it replies. */
+    public static class Redirect {
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String keywords = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 600) public String reply = "";
+    }
+
+    /**
+     * Every line the assistant says, with placeholders in braces. Blank uses the built-in line. The disclosure
+     * ({disclosure}) is fixed and must stay in both greetings.
+     */
+    public static class Script {
+        @NotNull @jakarta.validation.constraints.Size(max = 600) public String greeting = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 600) public String greetingPhone = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String verified = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String ticketOpened = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String resolved = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String stepsIntro = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String nextStep = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String allStepsDone = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String fixed = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String stuck = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String anythingElse = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String goodbye = "";
+        @NotNull @jakarta.validation.constraints.Size(max = 300) public String transfer = "";
     }
 
     /** The AI specialist: explorer, critic and remediation, run by the resolver. */

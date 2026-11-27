@@ -53,6 +53,10 @@ class AuthRulesTest {
         assertThat(AuthFilter.required("POST", "/api/calls/CALL-0123456789/keypad")).isEqualTo(Person.Role.EMPLOYEE);
         assertThat(AuthFilter.required("POST", "/api/me/pin")).isEqualTo(Person.Role.EMPLOYEE);
         assertThat(AuthFilter.required("GET", "/api/people/E2011/avatar")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/org/people")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("DELETE", "/api/org/groups/Facilities")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("GET", "/api/org/people/E2011")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("POST", "/api/org/accounts/E2011/lock")).isEqualTo(Person.Role.AGENT);
         assertThat(AuthFilter.required("POST", "/api/people/E2011/avatar")).isEqualTo(Person.Role.ADMIN);
         assertThat(AuthFilter.required("POST", "/api/me/avatar")).isEqualTo(Person.Role.EMPLOYEE);
         assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/attachments")).isEqualTo(Person.Role.EMPLOYEE);

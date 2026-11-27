@@ -722,6 +722,101 @@ class AgentTest {
         assertThat(journal.list(c.ticket, false)).anyMatch(e -> e.text().contains("at step 2") && e.text().contains("shows nothing"));
     }
 
+    private void phone(java.util.function.Consumer<AppSettings.Phone> change) {
+        AppSettings s = settings.get();
+        change.accept(s.phone);
+        settings.update(s);
+    }
+
+    @Test
+    void thePersonaAndScriptAreConfigurableButTheDisclosureStays() {
+        phone(p -> {
+            p.assistantName = "Ava";
+            p.script.greeting = "Hey {firstName}, welcome to {company} IT. {disclosure} How can I help?";
+        });
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+        assertThat(lastAi(c)).startsWith("Hey Maya, welcome to Acme IT.").contains("I'm Ava, an AI assistant.")
+                .contains("transcribed but not recorded").contains("ask for a person");
+        assertThatThrownBy(() -> phone(p -> p.script.greeting = "Hi {firstName}, how can I help?"))
+                .hasMessageContaining("{disclosure}");
+    }
+
+    @Test
+    void redirectedTopicsAndExtraTransferPhrasesAreHonoured() {
+        phone(p -> {
+            var r = new AppSettings.Redirect();
+            r.keywords = "payroll, payslip";
+            r.reply = "For payroll questions, please use the HR portal.";
+            p.redirects.add(r);
+            p.transferPhrases.add("escalate");
+        });
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+        c = calls.say(c.id, maya, "I have a question about my payslip");
+        assertThat(lastAi(c)).startsWith("For payroll questions, please use the HR portal.");
+        assertThat(c.tickets).isEmpty();
+        c = calls.say(c.id, maya, "Please escalate this");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.TRANSFERRED);
+    }
+
+    @Test
+    void aCallerCanAskForTheStatusOfTheirOpenTickets() {
+        Ticket open = file(MAYA, "Printer jams on every page", "The office printer jams.");
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+        c = calls.say(c.id, maya, "Hi, what's the status of my tickets?");
+        assertThat(lastAi(c)).contains("one open ticket").contains(open.number()).contains("printer jams on every page");
+        assertThat(c.tickets).isEmpty();
+    }
+
+    @Test
+    void withAccountActionsOffALockoutGoesToAPerson() {
+        phone(p -> p.tools.accountActions = false);
+        directory.failSignIns(MAYA, 5);
+        ollama.plan = """
+                {"interpretation": "Locked", "summary": "x", "steps": [
+                  {"type": "action", "action": "unlock_account", "cites": ["%s"]}]}""".formatted(articleNumber);
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+        c = calls.say(c.id, maya, "I'm locked out of my account after too many password attempts.");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.TRANSFERRED);
+        assertThat(c.transferReason).contains("account actions are turned off");
+        assertThat(directory.account(MAYA).locked).isTrue();
+    }
+
+    @Test
+    void withTicketFilingOffTheCallerIsPassedOnWithoutATicket() {
+        phone(p -> p.tools.fileTickets = false);
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+        c = calls.say(c.id, maya, "My VPN is not working.");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.TRANSFERRED);
+        assertThat(c.tickets).isEmpty();
+    }
+
+    @Test
+    void withWalkThroughOffTheStepsAreReadOnce() {
+        phone(p -> p.tools.walkThrough = false);
+        ollama.plan = threeStepPlan();
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+        c = calls.say(c.id, maya, "My VPN is not working.");
+        assertThat(lastAi(c)).contains("First, uninstall").contains("Finally, sign in").endsWith("Did that fix it?");
+        c = calls.say(c.id, maya, "Yes, it works now");
+        assertThat(c.outcome).isEqualTo(com.resolvedesk.call.CallSession.Outcome.RESOLVED);
+    }
+
+    @Test
+    void readBackCanBeMadeAlways() {
+        phone(p -> p.readBack = AppSettings.ReadBack.ALWAYS);
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+        c = calls.say(c.id, maya, "My VPN is not working.");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.CONFIRM);
+        assertThat(lastAi(c)).startsWith("Let me check I've got this right");
+    }
+
     @Test
     void endingPhrasesEndTheCallWithoutANewTicket() {
         Person maya = directory.get(MAYA);

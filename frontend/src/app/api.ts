@@ -314,13 +314,44 @@ export interface AgentRun {
   error: string | null;
 }
 
+export interface OrgPersonView {
+  person: Person; account: NetworkAccount | null; openAssigned: number; avatar: string | null; roles: string[];
+  active: boolean; directRole: Role | null;
+}
+
+export interface PersonInput { name: string; title: string; department: string; location: string; role: Role; manager: string | null; groups: string[] | null }
+export interface GroupInput { name: string; category: Category; description: string; manager: string | null; roles: string[]; includeAi: boolean }
+
+export interface OrgGroupView {
+  name: string; category: Category; description: string; members: string[]; includesAi: boolean; open: number;
+  manager: string | null; roles: string[];
+}
+
 export interface OrgView {
   company: string;
   domain: string;
   departments: { id: string; name: string; head: string }[];
-  groups: { name: string; category: Category; description: string; members: string[]; includesAi: boolean }[];
-  people: { person: Person; account: NetworkAccount | null; openAssigned: number }[];
+  groups: OrgGroupView[];
+  people: OrgPersonView[];
 }
+
+/** A person found by the directory search; member says whether they're already in the group searched for. */
+export interface PersonMatch { id: string; name: string; title: string; department: string; email: string; avatar: string | null; member: boolean }
+
+export interface RoleGrant { id: string; name: string; description: string; sources: string[] }
+
+export interface PersonDetail {
+  view: OrgPersonView; manager: Person | null; reports: Person[];
+  groups: { group: string; category: Category; manager: boolean; member: boolean }[];
+  roles: RoleGrant[]; openRequested: number; departmentName: string;
+}
+
+export interface GroupDetail {
+  group: OrgGroupView; manager: Person | null; members: OrgPersonView[];
+  roles: { id: string; name: string; description: string }[]; openByState: Record<string, number>;
+}
+
+export const ROLE_NAMES: Record<string, string> = { employee: 'Employee', agent: 'Agent', admin: 'Admin', ai: 'AI specialist' };
 
 export interface Dashboard {
   counts: Record<'NEW' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | 'OPEN' | 'DONE' | 'TOTAL', number>;
@@ -936,6 +967,9 @@ export class Api {
   summarizeCall(id: string) {
     return firstValueFrom(this.http.post<CallSummary>(`/api/calls/${encodeURIComponent(id)}/summary`, null));
   }
+  callScript() {
+    return firstValueFrom(this.http.get<{ defaults: Record<string, string> }>('/api/calls/script'));
+  }
   voiceSample(voice: string, speed: number) {
     return firstValueFrom(this.http.get(`/api/calls/voices/sample?voice=${encodeURIComponent(voice)}&speed=${speed}`, { responseType: 'arraybuffer' }));
   }
@@ -1122,6 +1156,44 @@ export class Api {
   }
   org() {
     return firstValueFrom(this.http.get<OrgView>('/api/org'));
+  }
+  createPerson(p: PersonInput) {
+    return firstValueFrom(this.http.post<OrgPersonView>('/api/org/people', p));
+  }
+  updatePerson(id: string, p: PersonInput) {
+    return firstValueFrom(this.http.put<OrgPersonView>(`/api/org/people/${encodeURIComponent(id)}`, p));
+  }
+  setPersonActive(id: string, active: boolean) {
+    return firstValueFrom(this.http.post<OrgPersonView>(`/api/org/people/${encodeURIComponent(id)}/active`, { active }));
+  }
+  deletePerson(id: string) {
+    return firstValueFrom(this.http.delete<{ deleted: boolean }>(`/api/org/people/${encodeURIComponent(id)}`));
+  }
+  createGroup(g: GroupInput) {
+    return firstValueFrom(this.http.post<OrgGroupView>('/api/org/groups', g));
+  }
+  updateGroup(name: string, g: GroupInput) {
+    return firstValueFrom(this.http.put<OrgGroupView>(`/api/org/groups/${encodeURIComponent(name)}`, g));
+  }
+  deleteGroup(name: string) {
+    return firstValueFrom(this.http.delete<{ deleted: boolean }>(`/api/org/groups/${encodeURIComponent(name)}`));
+  }
+  searchPeople(q: string, group?: string, limit = 20) {
+    const params: Record<string, string> = { q, limit: String(limit) };
+    if (group) params['group'] = group;
+    return firstValueFrom(this.http.get<PersonMatch[]>('/api/org/people/search', { params }));
+  }
+  addMember(group: string, id: string) {
+    return firstValueFrom(this.http.post<OrgPersonView>(`/api/org/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(id)}`, null));
+  }
+  removeMember(group: string, id: string) {
+    return firstValueFrom(this.http.delete<OrgPersonView>(`/api/org/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(id)}`));
+  }
+  orgPerson(id: string) {
+    return firstValueFrom(this.http.get<PersonDetail>(`/api/org/people/${encodeURIComponent(id)}`));
+  }
+  orgGroup(name: string) {
+    return firstValueFrom(this.http.get<GroupDetail>(`/api/org/groups/${encodeURIComponent(name)}`));
   }
   lockAccount(id: string) {
     return firstValueFrom(this.http.post<NetworkAccount>(`/api/org/accounts/${encodeURIComponent(id)}/lock`, null));

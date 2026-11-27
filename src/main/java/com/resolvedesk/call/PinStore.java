@@ -85,6 +85,13 @@ public class PinStore {
         return status(personId);
     }
 
+    /** Forgets a person's PIN, for when they're removed from the directory. */
+    public synchronized void delete(String personId) {
+        if (pins.remove(personId) != null) {
+            save();
+        }
+    }
+
     public synchronized Status status(String personId) {
         Entry e = pins.get(personId);
         return e == null ? new Status(false, null, null)

@@ -11,16 +11,16 @@
     {"id": "IT", "name": "IT", "head": "E1100"}
   ],
   "groups": [
-    {"name": "Service Desk", "category": "IT", "description": "First line IT support."},
-    {"name": "Identity & Access", "category": "IT", "description": "Accounts, passwords, MFA and access requests."},
-    {"name": "End User Computing", "category": "IT", "description": "Laptops, software, printers and peripherals."},
-    {"name": "Network Operations", "category": "IT", "description": "VPN, Wi-Fi and file shares."},
-    {"name": "Messaging", "category": "IT", "description": "Email, Teams and collaboration tools."},
-    {"name": "HR Operations", "category": "HR", "description": "Employee records, leave and letters."},
-    {"name": "Payroll", "category": "HR", "description": "Pay, payslips, tax forms and bank details."},
-    {"name": "Benefits", "category": "HR", "description": "Health, dental and other benefits."},
-    {"name": "Customer Support", "category": "CSM", "description": "Customer accounts, portal and orders."},
-    {"name": "Billing Support", "category": "CSM", "description": "Invoices, charges and refunds."}
+    {"name": "Service Desk", "category": "IT", "description": "First line IT support.", "manager": "E1100", "roles": ["agent"]},
+    {"name": "Identity & Access", "category": "IT", "description": "Accounts, passwords, MFA and access requests.", "manager": "E1100", "roles": ["agent"]},
+    {"name": "End User Computing", "category": "IT", "description": "Laptops, software, printers and peripherals.", "manager": "E1100", "roles": ["agent"]},
+    {"name": "Network Operations", "category": "IT", "description": "VPN, Wi-Fi and file shares.", "manager": "E1100", "roles": ["agent"]},
+    {"name": "Messaging", "category": "IT", "description": "Email, Teams and collaboration tools.", "manager": "E1100", "roles": ["agent"]},
+    {"name": "HR Operations", "category": "HR", "description": "Employee records, leave and letters.", "manager": "E1200", "roles": ["agent"]},
+    {"name": "Payroll", "category": "HR", "description": "Pay, payslips, tax forms and bank details.", "manager": "E1200", "roles": ["agent"]},
+    {"name": "Benefits", "category": "HR", "description": "Health, dental and other benefits.", "manager": "E1200", "roles": ["agent"]},
+    {"name": "Customer Support", "category": "CSM", "description": "Customer accounts, portal and orders.", "manager": "E1300", "roles": ["agent"]},
+    {"name": "Billing Support", "category": "CSM", "description": "Invoices, charges and refunds.", "manager": "E1300", "roles": ["agent"]}
   ],
   "people": [
     {"id": "E1000", "name": "Jordan Lee", "title": "Chief Executive Officer", "department": "EXEC", "location": "New York", "role": "EMPLOYEE"},

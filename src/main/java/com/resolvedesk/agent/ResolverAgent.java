@@ -155,6 +155,19 @@ public class ResolverAgent {
         return true;
     }
 
+    /** Set while a run may not take account actions, such as on a call with account actions turned off. */
+    private final ThreadLocal<Boolean> noActions = ThreadLocal.withInitial(() -> false);
+
+    /** Like {@link #process(String, String)}; with {@code allowActions} false, every action is skipped. */
+    public AgentRun process(String number, String trigger, boolean allowActions) {
+        noActions.set(!allowActions);
+        try {
+            return process(number, trigger);
+        } finally {
+            noActions.remove();
+        }
+    }
+
     /** Runs synchronously. Public for tests and for callers that already run on a worker. */
     public AgentRun process(String number, String trigger) {
         Ticket ticket = index.get(number);
@@ -552,6 +565,19 @@ public class ResolverAgent {
         for (Plan.Step s : plan.of(Plan.Type.ACTION)) {
             Action a = Action.byId(s.action());
             tr.stage("POLICY");
+            if (noActions.get()) {
+                AgentRun.ActionRecord off = new AgentRun.ActionRecord();
+                off.action = a.id;
+                off.label = a.label;
+                off.decision = Policy.Outcome.SKIP;
+                off.reason = com.resolvedesk.call.CallService.NO_ACTIONS;
+                off.status = AgentRun.ActionStatus.SKIPPED;
+                off.at = clock.get();
+                run.actions.add(off);
+                tr.decision("Policy: " + a.label + " → SKIP", off.reason, Tracer.map("action", a.id));
+                step(run, AgentRun.Role.REMEDIATION, a.label + ": skipped", off.reason, 0);
+                continue;
+            }
             Policy.Decision d = policy.decide(a, t, request, c.score(), cfg);
             tr.decision("Policy: " + a.label + " → " + d.outcome(), d.reason(), Tracer.map("action", a.id,
                     "target", t.requesterId(), "score", c.score(), "checks", d.checks(), "outcome", d.outcome()));

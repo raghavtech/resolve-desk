@@ -44,14 +44,34 @@ public class Directory {
     private final String domain;
     private final List<Department> departments = new ArrayList<>();
     private final List<Group> groups = new ArrayList<>();
+    /** Everyone with their effective role, which sign-in and permissions use. */
     private final Map<String, Person> people = new LinkedHashMap<>();
+    /** Everyone with the role given to them directly, as saved. */
+    private final Map<String, Person> direct = new LinkedHashMap<>();
+    private final java.util.Set<String> inactive = new java.util.HashSet<>();
+    private final Path orgFile;
     private final Path stateFile;
     private State state;
     private Supplier<Instant> clock = Instant::now;
 
     public record Department(String id, String name, String head) {}
 
-    public record Group(String name, String category, String description) {}
+    /**
+     * An assignment group.
+     *
+     * @param manager the person who leads it, by id
+     * @param roles   roles its members get by belonging to it, such as "agent"
+     */
+    public record Group(String name, String category, String description, String manager, List<String> roles) {}
+
+    /** A role the app enforces, for showing what each one allows. */
+    public record RoleInfo(String id, String name, String description) {}
+
+    public static final List<RoleInfo> ROLES = List.of(
+            new RoleInfo("employee", "Employee", "Files tickets, calls IT, and sees their own tickets and inbox."),
+            new RoleInfo("agent", "Agent", "Works tickets for their groups, sees work notes, and approves the AI specialist's actions."),
+            new RoleInfo("admin", "Admin", "Changes settings, imports data, and manages the AI specialist, voice assistant and privacy. Includes Agent."),
+            new RoleInfo("ai", "AI specialist", "The AI specialist's own role: the first assignee in every group."));
 
     /** A simulated network account. Passwords are never stored: only when one was last set. */
     public static class Account {
@@ -95,9 +115,17 @@ public class Directory {
     }
 
     public Directory(SettingsService settings) throws IOException {
+        // The bundled org seeds an editable copy in the data folder; from then on the copy is what's read and saved.
+        orgFile = settings.dataDir().resolve("org").resolve("directory.json");
+        Files.createDirectories(orgFile.getParent());
+        boolean seeded = Files.exists(orgFile);
         JsonNode root;
-        try (InputStream in = new ClassPathResource("org/company.json").getInputStream()) {
-            root = JSON.readTree(in);
+        if (seeded) {
+            root = JSON.readTree(orgFile.toFile());
+        } else {
+            try (InputStream in = new ClassPathResource("org/company.json").getInputStream()) {
+                root = JSON.readTree(in);
+            }
         }
         company = root.path("company").asString();
         domain = root.path("domain").asString();
@@ -105,18 +133,37 @@ public class Directory {
             departments.add(new Department(d.path("id").asString(), d.path("name").asString(), d.path("head").asString()));
         }
         for (JsonNode g : root.path("groups")) {
-            groups.add(new Group(g.path("name").asString(), g.path("category").asString(), g.path("description").asString()));
+            List<String> roles = new ArrayList<>();
+            g.path("roles").forEach(r -> roles.add(r.asString()));
+            groups.add(new Group(g.path("name").asString(), g.path("category").asString(), g.path("description").asString(),
+                    g.path("manager").isMissingNode() ? null : g.path("manager").asString(),
+                    roles.isEmpty() ? List.of("agent") : List.copyOf(roles)));
         }
         for (JsonNode p : root.path("people")) {
             List<String> gs = new ArrayList<>();
             p.path("groups").forEach(g -> gs.add(g.asString()));
             String name = p.path("name").asString();
-            String username = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z ]", "").trim().replace(' ', '.');
+            String username = p.path("username").isMissingNode()
+                    ? name.toLowerCase(Locale.ROOT).replaceAll("[^a-z ]", "").trim().replace(' ', '.') : p.path("username").asString();
             Person.Role role = Person.Role.valueOf(p.path("role").asString());
-            people.put(p.path("id").asString(), new Person(p.path("id").asString(), name, p.path("title").asString(),
+            if (!seeded && role == Person.Role.AGENT && gs.stream().anyMatch(g -> groups.stream()
+                    .anyMatch(x -> x.name().equals(g) && x.roles().contains("agent")))) {
+                // Seeding: an agent in a support group gets Agent from the group, the way service desk tools model it.
+                role = Person.Role.EMPLOYEE;
+            }
+            String id = p.path("id").asString();
+            direct.put(id, new Person(id, name, p.path("title").asString(),
                     p.path("department").asString(), p.path("location").asString(), role,
                     p.path("manager").isMissingNode() ? null : p.path("manager").asString(), List.copyOf(gs),
-                    role == Person.Role.AI ? "ai.specialist" : username, username + "@" + domain));
+                    role == Person.Role.AI ? "ai.specialist" : username,
+                    p.path("email").isMissingNode() ? username + "@" + domain : p.path("email").asString()));
+            if (!p.path("active").asBoolean(true)) {
+                inactive.add(id);
+            }
+        }
+        refresh();
+        if (!seeded) {
+            saveOrg();
         }
         stateFile = settings.dataDir().resolve("org").resolve("state.json");
         Files.createDirectories(stateFile.getParent());
@@ -139,32 +186,405 @@ public class Directory {
         return List.copyOf(departments);
     }
 
-    public List<Group> groups() {
+    public synchronized List<Group> groups() {
         return List.copyOf(groups);
     }
 
-    public List<Person> people() {
+    /** Everyone, deactivated people included. */
+    public synchronized List<Person> people() {
         return List.copyOf(people.values());
     }
 
-    public Person get(String id) {
+    public synchronized Person get(String id) {
         return id == null ? null : people.get(id);
     }
 
-    public Person byUsername(String username) {
+    /** Only active people can sign in. */
+    public synchronized Person byUsername(String username) {
         String u = username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
-        return people.values().stream().filter(p -> p.username().equals(u) || p.email().equals(u)).findFirst().orElse(null);
+        return people.values().stream().filter(p -> !inactive.contains(p.id()))
+                .filter(p -> p.username().equals(u) || p.email().equals(u)).findFirst().orElse(null);
     }
 
-    public Person ai() {
+    public synchronized Person ai() {
         return people.get(AI_ID);
     }
 
     /** Support staff who work a group's queue, excluding the AI specialist. */
-    public List<Person> members(String group) {
+    public synchronized List<Person> members(String group) {
         return people.values().stream()
                 .filter(p -> p.role() == Person.Role.AGENT || p.role() == Person.Role.ADMIN)
+                .filter(p -> !inactive.contains(p.id()))
                 .filter(p -> p.groups().contains(group)).toList();
+    }
+
+    /** Everyone in a group as the directory shows it: active and inactive, employees included, not the AI. */
+    public synchronized List<Person> allMembers(String group) {
+        return people.values().stream().filter(p -> p.role() != Person.Role.AI && p.groups().contains(group)).toList();
+    }
+
+    // ---- Editing the directory (admins). Saved to org/directory.json in the data folder. ----
+
+    /** What an admin enters for a person. On an update, null groups leave memberships as they are. */
+    public record PersonInput(String name, String title, String department, String location, Person.Role role,
+                              String manager, List<String> groups) {}
+
+    /** What an admin enters for a group. The name can't change once created: tickets refer to groups by name. */
+    public record GroupInput(String name, String category, String description, String manager, List<String> roles,
+                             Boolean includeAi) {}
+
+    /** Roles a group may grant its members. */
+    public static final java.util.Set<String> GROUP_ROLES = java.util.Set.of("agent");
+
+    public synchronized boolean active(String id) {
+        return id != null && people.containsKey(id) && !inactive.contains(id);
+    }
+
+    /** The role given to the person themselves, before what their groups add. */
+    public synchronized Person.Role directRole(String id) {
+        Person p = direct.get(id);
+        return p == null ? null : p.role();
+    }
+
+    public synchronized Person createPerson(PersonInput in) {
+        String name = text(in.name(), "Name", 80);
+        Person.Role role = in.role() == null ? Person.Role.EMPLOYEE : in.role();
+        if (role == Person.Role.AI) {
+            throw new IllegalArgumentException("There's only one AI specialist.");
+        }
+        String id = "E" + (direct.keySet().stream().filter(k -> k.matches("E\\d+")).mapToInt(k -> Integer.parseInt(k.substring(1)))
+                .max().orElse(1000) + 1);
+        String base = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z ]", "").trim().replaceAll("\\s+", ".");
+        if (base.isEmpty()) {
+            throw new IllegalArgumentException("The name needs some letters, for the username.");
+        }
+        String username = base;
+        for (int i = 2; usernameTaken(username); i++) {
+            username = base + i;
+        }
+        List<String> groupsIn = in.groups() == null ? List.of() : in.groups().stream().distinct().toList();
+        groupsIn.forEach(this::requireGroup);
+        Person p = new Person(id, name, text(in.title(), "Title", 80), department(in.department()),
+                text(in.location(), "Location", 60), role, manager(in.manager(), id), List.copyOf(groupsIn),
+                username, username + "@" + domain);
+        direct.put(id, p);
+        refreshAndSave();
+        return people.get(id);
+    }
+
+    public synchronized Person updatePerson(String id, PersonInput in, String actorId) {
+        Person old = requireEditable(id);
+        Person.Role role = in.role() == null ? old.role() : in.role();
+        if (role == Person.Role.AI) {
+            throw new IllegalArgumentException("There's only one AI specialist.");
+        }
+        List<String> groupsIn = in.groups() == null ? old.groups() : in.groups().stream().distinct().toList();
+        groupsIn.forEach(this::requireGroup);
+        // Usernames and emails stay as they were, so sign-in and mail keep working after a name change.
+        Person next = new Person(id, text(in.name(), "Name", 80), text(in.title(), "Title", 80), department(in.department()),
+                text(in.location(), "Location", 60), role, manager(in.manager(), id), List.copyOf(groupsIn), old.username(), old.email());
+        apply(() -> direct.put(id, next), () -> direct.put(id, old), "That would leave no active admin.");
+        return people.get(id);
+    }
+
+    public synchronized Person setActive(String id, boolean active, String actorId) {
+        requireEditable(id);
+        if (!active && id.equals(actorId)) {
+            throw new IllegalArgumentException("You can't deactivate yourself.");
+        }
+        apply(() -> {
+            if (active) {
+                inactive.remove(id);
+            } else {
+                inactive.add(id);
+            }
+        }, () -> {
+            if (active) {
+                inactive.add(id);
+            } else {
+                inactive.remove(id);
+            }
+        }, "That would leave no active admin.");
+        return people.get(id);
+    }
+
+    /**
+     * Removes a person. Their tickets keep the name they were filed under. People who reported to them now report to
+     * their manager.
+     */
+    public synchronized void deletePerson(String id, String actorId) {
+        Person p = requireEditable(id);
+        if (id.equals(actorId)) {
+            throw new IllegalArgumentException("You can't delete yourself.");
+        }
+        List<String> managed = groups.stream().filter(g -> id.equals(g.manager())).map(Group::name).toList();
+        if (!managed.isEmpty()) {
+            throw new IllegalArgumentException(p.name() + " manages " + String.join(", ", managed)
+                    + ". Choose another manager for " + (managed.size() == 1 ? "it" : "them") + " first.");
+        }
+        Map<String, Person> before = new LinkedHashMap<>(direct);
+        apply(() -> {
+            direct.remove(id);
+            for (Person r : List.copyOf(direct.values())) {
+                if (id.equals(r.manager())) {
+                    direct.put(r.id(), withManager(r, p.manager()));
+                }
+            }
+        }, () -> {
+            direct.clear();
+            direct.putAll(before);
+        }, "That would leave no active admin.");
+        inactive.remove(id);
+        state.accounts.remove(id);
+        save();
+    }
+
+    public synchronized Group createGroup(GroupInput in) {
+        String name = text(in.name(), "Name", 60);
+        if (groups.stream().anyMatch(g -> g.name().equalsIgnoreCase(name))) {
+            throw new IllegalArgumentException("There's already a group called " + name + ".");
+        }
+        Group g = new Group(name, category(in.category()), text(in.description(), "Description", 300),
+                groupManager(in.manager()), roles(in.roles()));
+        groups.add(g);
+        if (in.includeAi() == null || in.includeAi()) {
+            Person ai = direct.get(AI_ID);
+            List<String> gs = new ArrayList<>(ai.groups());
+            gs.add(name);
+            direct.put(AI_ID, withGroups(ai, gs));
+        }
+        refreshAndSave();
+        return g;
+    }
+
+    public synchronized Group updateGroup(String name, GroupInput in) {
+        Group old = requireGroup(name);
+        Group next = new Group(old.name(), category(in.category()), text(in.description(), "Description", 300),
+                groupManager(in.manager()), roles(in.roles()));
+        int at = groups.indexOf(old);
+        Person ai = direct.get(AI_ID);
+        apply(() -> {
+            groups.set(at, next);
+            if (in.includeAi() != null) {
+                List<String> gs = new ArrayList<>(ai.groups());
+                gs.remove(old.name());
+                if (in.includeAi()) {
+                    gs.add(old.name());
+                }
+                direct.put(AI_ID, withGroups(ai, gs));
+            }
+        }, () -> {
+            groups.set(at, old);
+            direct.put(AI_ID, ai);
+        }, "That would leave no active admin.");
+        return next;
+    }
+
+    /** Removes a group and everyone's membership in it. Callers check it has no open tickets and isn't routed to. */
+    public synchronized void deleteGroup(String name) {
+        Group g = requireGroup(name);
+        Map<String, Person> before = new LinkedHashMap<>(direct);
+        List<Group> groupsBefore = new ArrayList<>(groups);
+        apply(() -> {
+            groups.remove(g);
+            for (Person p : List.copyOf(direct.values())) {
+                if (p.groups().contains(g.name())) {
+                    List<String> gs = new ArrayList<>(p.groups());
+                    gs.remove(g.name());
+                    direct.put(p.id(), withGroups(p, gs));
+                }
+            }
+        }, () -> {
+            groups.clear();
+            groups.addAll(groupsBefore);
+            direct.clear();
+            direct.putAll(before);
+        }, "That would leave no active admin.");
+    }
+
+    public synchronized Person addMember(String group, String personId) {
+        Group g = requireGroup(group);
+        Person p = requireEditable(personId);
+        if (!p.groups().contains(g.name())) {
+            List<String> gs = new ArrayList<>(p.groups());
+            gs.add(g.name());
+            direct.put(personId, withGroups(p, gs));
+            refreshAndSave();
+        }
+        return people.get(personId);
+    }
+
+    public synchronized Person removeMember(String group, String personId) {
+        Group g = requireGroup(group);
+        Person p = requireEditable(personId);
+        if (p.groups().contains(g.name())) {
+            List<String> gs = new ArrayList<>(p.groups());
+            gs.remove(g.name());
+            apply(() -> direct.put(personId, withGroups(p, gs)), () -> direct.put(personId, p),
+                    "That would leave no active admin.");
+        }
+        return people.get(personId);
+    }
+
+    /** Makes a change, then undoes it if it would leave nobody able to administer the app. */
+    private void apply(Runnable change, Runnable undo, String why) {
+        change.run();
+        refresh();
+        boolean admin = people.values().stream().anyMatch(p -> p.role() == Person.Role.ADMIN && !inactive.contains(p.id()));
+        if (!admin) {
+            undo.run();
+            refresh();
+            throw new IllegalArgumentException(why);
+        }
+        saveOrg();
+    }
+
+    private void refreshAndSave() {
+        refresh();
+        saveOrg();
+    }
+
+    /** Effective roles: the role given directly, raised to Agent by membership of a group that grants it. */
+    private void refresh() {
+        people.clear();
+        java.util.Set<String> granting = new java.util.HashSet<>();
+        groups.stream().filter(g -> g.roles().contains("agent")).forEach(g -> granting.add(g.name()));
+        for (Person p : direct.values()) {
+            Person.Role r = p.role();
+            if (r == Person.Role.EMPLOYEE && p.groups().stream().anyMatch(granting::contains)) {
+                r = Person.Role.AGENT;
+            }
+            people.put(p.id(), new Person(p.id(), p.name(), p.title(), p.department(), p.location(), r, p.manager(),
+                    p.groups(), p.username(), p.email()));
+        }
+    }
+
+    private void saveOrg() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("company", company);
+        out.put("domain", domain);
+        out.put("departments", departments);
+        out.put("groups", groups);
+        List<Map<String, Object>> ps = new ArrayList<>();
+        for (Person p : direct.values()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", p.id());
+            m.put("name", p.name());
+            m.put("title", p.title());
+            m.put("department", p.department());
+            m.put("location", p.location());
+            m.put("role", p.role().name());
+            if (p.manager() != null) {
+                m.put("manager", p.manager());
+            }
+            m.put("groups", p.groups());
+            m.put("username", p.username());
+            m.put("email", p.email());
+            if (inactive.contains(p.id())) {
+                m.put("active", false);
+            }
+            ps.add(m);
+        }
+        out.put("people", ps);
+        Path tmp = orgFile.resolveSibling("directory.json.tmp");
+        try {
+            Files.writeString(tmp, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(out));
+            Files.move(tmp, orgFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not save the directory", e);
+        }
+    }
+
+    private boolean usernameTaken(String u) {
+        return direct.values().stream().anyMatch(p -> p.username().equals(u));
+    }
+
+    private Person requireEditable(String id) {
+        Person p = id == null ? null : direct.get(id);
+        if (p == null || p.role() == Person.Role.AI) {
+            throw new IllegalArgumentException(p == null ? "No such person." : "The AI specialist can't be changed here.");
+        }
+        return p;
+    }
+
+    private Group requireGroup(String name) {
+        return groups.stream().filter(g -> g.name().equalsIgnoreCase(name == null ? "" : name)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("No such group: " + name));
+    }
+
+    private static String text(String v, String what, int max) {
+        String t = v == null ? "" : v.strip();
+        if (t.isEmpty()) {
+            throw new IllegalArgumentException(what + " is required.");
+        }
+        if (t.length() > max) {
+            throw new IllegalArgumentException(what + " can be at most " + max + " characters.");
+        }
+        return t;
+    }
+
+    private String department(String id) {
+        return departments.stream().filter(d -> d.id().equalsIgnoreCase(id == null ? "" : id)).map(Department::id).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Choose a department."));
+    }
+
+    private String manager(String id, String self) {
+        if (id == null || id.isBlank()) {
+            return null;
+        }
+        if (id.equals(self)) {
+            throw new IllegalArgumentException("Someone can't be their own manager.");
+        }
+        Person m = direct.get(id);
+        if (m == null || m.role() == Person.Role.AI) {
+            throw new IllegalArgumentException("No such manager.");
+        }
+        // No loops: walking up from the manager must not reach this person.
+        for (String up = m.manager(); up != null; up = direct.containsKey(up) ? direct.get(up).manager() : null) {
+            if (up.equals(self)) {
+                throw new IllegalArgumentException("That manager reports to this person, which would make a loop.");
+            }
+        }
+        return id;
+    }
+
+    private String groupManager(String id) {
+        if (id == null || id.isBlank()) {
+            return null;
+        }
+        Person m = direct.get(id);
+        if (m == null || m.role() == Person.Role.AI || inactive.contains(id)) {
+            throw new IllegalArgumentException("Choose an active person as the group's manager.");
+        }
+        return id;
+    }
+
+    private static String category(String c) {
+        String v = c == null ? "" : c.strip().toUpperCase(Locale.ROOT);
+        if (!List.of("IT", "HR", "CSM").contains(v)) {
+            throw new IllegalArgumentException("Choose a type: IT, HR or customer service.");
+        }
+        return v;
+    }
+
+    private static List<String> roles(List<String> in) {
+        List<String> out = in == null ? List.of() : in.stream().map(r -> r.strip().toLowerCase(Locale.ROOT)).distinct().toList();
+        for (String r : out) {
+            if (!GROUP_ROLES.contains(r)) {
+                throw new IllegalArgumentException("A group can grant only these roles: " + String.join(", ", GROUP_ROLES) + ".");
+            }
+        }
+        return out;
+    }
+
+    private static Person withGroups(Person p, List<String> gs) {
+        return new Person(p.id(), p.name(), p.title(), p.department(), p.location(), p.role(), p.manager(), List.copyOf(gs),
+                p.username(), p.email());
+    }
+
+    private static Person withManager(Person p, String manager) {
+        return new Person(p.id(), p.name(), p.title(), p.department(), p.location(), p.role(), manager, p.groups(),
+                p.username(), p.email());
     }
 
     // ---- Network accounts ----

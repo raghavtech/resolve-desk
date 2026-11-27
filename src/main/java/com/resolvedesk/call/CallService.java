@@ -70,6 +70,9 @@ public class CallService {
     /** Varied acknowledgements while walking through steps, so it doesn't sound like a loop. */
     private static final List<String> CHEERS = List.of("Perfect.", "Nice one.", "Great.", "Awesome.");
 
+    /** The reason the AI specialist gives for an action it skipped because account actions are off for calls. */
+    public static final String NO_ACTIONS = "Account actions are turned off for calls.";
+
     private static final Pattern EMPLOYEE_ID = Pattern.compile("(?i)\\bE\\s*-?\\s*(\\d{4})\\b|\\b(\\d{4})\\b");
     private static final Pattern DIGIT_RUN = Pattern.compile("\\d[\\d\\s-]{2,}\\d");
     private static final Pattern PIN_SPOKEN = Pattern.compile("(?i)(pin|code|password)\\D{0,15}\\d[\\d\\s-]{2,}\\d");
@@ -173,16 +176,12 @@ public class CallService {
         c.startedBy = by.id();
         c.callerKey = (phone ? "phone-test:" : "portal:") + by.id();
         c.startedAt = clock.get();
-        // Warm and short, but the three facts stay: it's an AI, it's transcribed not recorded, a person is one ask away.
-        String disclosure = "Thanks for calling the Acme IT Service Desk! I'm your AI assistant. Just so you know, this "
-                + "call is transcribed but not recorded, and you can ask for a person at any time.";
         if (phone) {
             c.stage = CallSession.Stage.IDENTIFY;
-            ai(c, "Hi there! " + disclosure + " First, could you tell me your employee ID?");
+            ai(c, line("greetingPhone", Map.of()));
         } else {
             verified(c, by, "portal sign-in");
-            ai(c, "Hi " + firstName(by) + "! " + disclosure + " You're signed in, so you're all verified. "
-                    + "So, what can I help you with today?");
+            ai(c, line("greeting", Map.of("firstName", firstName(by))));
         }
         calls.put(c.id, c);
         save(c);
@@ -373,12 +372,17 @@ public class CallService {
     }
 
     private void heard(CallSession c, String said) {
-        if (WANTS_PERSON.matcher(said).find()) {
+        if (asksForPerson(said)) {
             transfer(c, "The caller asked for a person.");
             return;
         }
         if (FRUSTRATED.matcher(said).find()) {
             transfer(c, "The caller sounded frustrated.");
+            return;
+        }
+        if (c.verifiedEmployeeId != null && settings.get().phone.tools.ticketStatus && STATUS.matcher(said).find()
+                && (c.stage == CallSession.Stage.PROBLEM && c.problemLines.isEmpty() || c.stage == CallSession.Stage.ANYTHING_ELSE)) {
+            ticketStatus(c);
             return;
         }
         switch (c.stage) {
@@ -420,7 +424,7 @@ public class CallService {
             case OK -> {
                 verified(c, p, "employee ID and PIN");
                 c.stage = CallSession.Stage.PROBLEM;
-                ai(c, "Thanks, " + firstName(p) + ", you're all verified. What can I help you with today?");
+                ai(c, line("verified", Map.of("firstName", firstName(p))));
             }
             case NOW_LOCKED -> {
                 directory.send(p.id(), "Phone verification locked",
@@ -450,6 +454,13 @@ public class CallService {
             goodbye(c);
             return;
         }
+        AppSettings.Redirect r = redirect(said);
+        if (r != null) {
+            newProblem(c);
+            c.stage = CallSession.Stage.ANYTHING_ELSE;
+            ai(c, r.reply.strip() + " Is there anything else I can help with?");
+            return;
+        }
         c.problemLines.add(said);
         Understanding u = understand(c);
         AppSettings.Phone cfg = settings.get().phone;
@@ -460,8 +471,9 @@ public class CallService {
         }
         c.summary = u.summary();
         c.details = u.details();
-        if (u.clear()) {
-            // Understood: no need to read it back. A read-back is only for a problem that stayed unclear.
+        AppSettings.ReadBack readBack = settings.get().phone.readBack;
+        if (readBack == AppSettings.ReadBack.NEVER || u.clear() && readBack == AppSettings.ReadBack.WHEN_UNCLEAR) {
+            // Understood (or read-back is off): no need to read it back.
             work(c);
             return;
         }
@@ -484,6 +496,10 @@ public class CallService {
 
     /** Files the ticket and lets the AI specialist work on it while the caller waits. */
     private void work(CallSession c) {
+        if (!settings.get().phone.tools.fileTickets) {
+            transfer(c, "Filing tickets on calls is turned off. The caller's problem: " + c.summary);
+            return;
+        }
         c.stage = CallSession.Stage.WORKING;
         Person p = directory.get(c.verifiedEmployeeId);
         String description = (c.details == null ? "" : c.details + "\n\n") + "What the caller said:\n- "
@@ -496,9 +512,10 @@ public class CallService {
         c.outcome = CallSession.Outcome.TICKET_FILED;
         journal.add(t.number(), TicketJournal.Kind.WORK_NOTE, Directory.AI_ID, "AI Specialist", "AI",
                 "Filed during call " + c.number + ". The caller was verified by " + c.verifiedBy + ".", "phone");
-        ai(c, "Got it. I've opened ticket " + t.number() + " for you. Give me a moment while I check what I can do.");
+        ai(c, line("ticketOpened", Map.of("ticket", t.number())));
         save(c);
-        AgentRun run = waitFor(() -> agent.process(t.number(), "phone call " + c.id));
+        boolean actions = settings.get().phone.tools.accountActions;
+        AgentRun run = waitFor(() -> agent.process(t.number(), "phone call " + c.number, actions));
         after(c, run);
     }
 
@@ -533,8 +550,7 @@ public class CallService {
             case RESOLVED -> {
                 c.outcome = CallSession.Outcome.RESOLVED;
                 c.stage = CallSession.Stage.ANYTHING_ELSE;
-                ai(c, done + "Ticket " + number + " is all sorted. If it acts up again, just call back or reopen it. "
-                        + "Is there anything else I can help with?");
+                ai(c, done + line("resolved", Map.of("ticket", number)));
             }
             case AWAITING_REQUESTER -> {
                 if (run.awaitingReply && run.plan != null && run.plan.question() != null) {
@@ -544,16 +560,33 @@ public class CallService {
                 }
                 List<Plan.Step> steps = run.plan == null ? List.of() : run.plan.of(Plan.Type.USER);
                 if (steps.isEmpty()) {
+                    if (did.isEmpty() && run.actions.stream().anyMatch(a -> NO_ACTIONS.equals(a.reason))) {
+                        // The fix was an account action, and those are turned off for calls.
+                        transfer(c, "The fix needs an account action, and account actions are turned off for calls.");
+                        return;
+                    }
                     c.stage = CallSession.Stage.ANYTHING_ELSE;
                     ai(c, done + "Your ticket is " + number + ". Is there anything else I can help with?");
                     return;
                 }
                 c.steps = new java.util.concurrent.CopyOnWriteArrayList<>(steps.stream().map(Plan.Step::text).toList());
                 c.stepIndex = 0;
+                if (!settings.get().phone.tools.walkThrough) {
+                    // Walk-through is off: read the steps once and leave them on the ticket.
+                    StringBuilder b = new StringBuilder(done).append("Here's what to try. ");
+                    for (int i = 0; i < steps.size(); i++) {
+                        b.append(i == 0 ? "First, " : i == steps.size() - 1 ? "Finally, " : "Then, ")
+                                .append(lowerFirst(trimEnd(steps.get(i).text()))).append(". ");
+                    }
+                    c.stage = CallSession.Stage.FIX_CHECK;
+                    ai(c, b.append("The steps are also on ticket ").append(number).append(". Did that fix it?").toString());
+                    return;
+                }
                 c.stage = CallSession.Stage.STEP;
-                ai(c, done + (steps.size() == 1 ? "Okay! There's one thing to try, and I'll stay on the line while you do it. "
-                        : "Okay! Let's go through it together, one step at a time. There are " + steps.size() + " steps. ")
-                        + stepText(c) + " Just let me know when that's done, or say \"repeat\" to hear it again.");
+                ai(c, done + (steps.size() == 1 && settings.get().phone.script.stepsIntro.isBlank()
+                        ? "Okay! There's one thing to try, and I'll stay on the line while you do it. " + stepText(c)
+                                + " Just let me know when that's done, or say \"repeat\" to hear it again."
+                        : line("stepsIntro", Map.of("stepCount", String.valueOf(steps.size()), "step", stepText(c)))));
             }
             case AWAITING_APPROVAL -> {
                 c.stage = CallSession.Stage.ANYTHING_ELSE;
@@ -613,18 +646,17 @@ public class CallService {
 
     private void stuckAsk(CallSession c) {
         c.stage = CallSession.Stage.STUCK;
-        ai(c, "No problem, let's sort it out. What do you see on your screen?");
+        ai(c, line("stuck", Map.of()));
     }
 
     private void nextStep(CallSession c) {
         if (c.stepIndex + 1 < c.steps.size()) {
             c.stepIndex++;
-            String nice = CHEERS.get(c.stepIndex % CHEERS.size());
-            ai(c, nice + (c.stepIndex + 1 == c.steps.size() ? " Last one! " : " ") + stepText(c)
-                    + " Let me know when that's done.");
+            String cheer = CHEERS.get(c.stepIndex % CHEERS.size()) + (c.stepIndex + 1 == c.steps.size() ? " Last one!" : "");
+            ai(c, line("nextStep", Map.of("cheer", cheer, "step", stepText(c))));
         } else {
             c.stage = CallSession.Stage.FIX_CHECK;
-            ai(c, (c.steps.size() == 1 ? "Thanks! " : "That's the last step, nicely done! ") + "Is it working now?");
+            ai(c, c.steps.size() == 1 ? "Thanks! Is it working now?" : line("allStepsDone", Map.of()));
         }
     }
 
@@ -654,7 +686,7 @@ public class CallService {
         c.outcome = CallSession.Outcome.RESOLVED;
         c.stage = CallSession.Stage.ANYTHING_ELSE;
         c.steps = new java.util.concurrent.CopyOnWriteArrayList<>();
-        ai(c, "That's great, glad it's working! I've marked ticket " + c.ticket + " as fixed. Is there anything else I can help with?");
+        ai(c, line("fixed", Map.of("ticket", c.ticket)));
     }
 
     /** The caller's answer to the AI specialist's question goes on the ticket, and the specialist tries again. */
@@ -690,7 +722,7 @@ public class CallService {
             goodbye(c);
         } else if (AFF.matcher(said).find() && n <= 3) {
             newProblem(c);
-            ai(c, "Sure! What else can I help with?");
+            ai(c, line("anythingElse", Map.of()));
         } else if (n <= 6 && "end".equals(classify(said, "The assistant asked: is there anything else I can help with?",
                 "end", "new_problem"))) {
             goodbye(c);
@@ -702,7 +734,7 @@ public class CallService {
     }
 
     private void goodbye(CallSession c) {
-        ai(c, "Thanks for calling, and have a great day!");
+        ai(c, line("goodbye", Map.of()));
         end(c, c.outcome);
     }
 
@@ -749,6 +781,131 @@ public class CallService {
         c.details = null;
     }
 
+    // ---- The script: every line the assistant says, editable on the Voice assistant page ----
+
+    /** The built-in lines. A blank line in Settings uses these. Placeholders in braces are filled in when spoken. */
+    public static final Map<String, String> DEFAULT_LINES = new java.util.LinkedHashMap<>();
+
+    static {
+        DEFAULT_LINES.put("greeting", "Hi {firstName}! Thanks for calling the {company} IT Service Desk! {disclosure} "
+                + "You're signed in, so you're all verified. So, what can I help you with today?");
+        DEFAULT_LINES.put("greetingPhone", "Hi there! Thanks for calling the {company} IT Service Desk! {disclosure} "
+                + "First, could you tell me your employee ID?");
+        DEFAULT_LINES.put("verified", "Thanks, {firstName}, you're all verified. What can I help you with today?");
+        DEFAULT_LINES.put("ticketOpened", "Got it. I've opened ticket {ticket} for you. Give me a moment while I check what I can do.");
+        DEFAULT_LINES.put("resolved", "Ticket {ticket} is all sorted. If it acts up again, just call back or reopen it. "
+                + "Is there anything else I can help with?");
+        DEFAULT_LINES.put("stepsIntro", "Okay! Let's go through it together, one step at a time. There are {stepCount} steps. "
+                + "{step} Just let me know when that's done, or say \"repeat\" to hear it again.");
+        DEFAULT_LINES.put("nextStep", "{cheer} {step} Let me know when that's done.");
+        DEFAULT_LINES.put("allStepsDone", "That's the last step, nicely done! Is it working now?");
+        DEFAULT_LINES.put("fixed", "That's great, glad it's working! I've marked ticket {ticket} as fixed. "
+                + "Is there anything else I can help with?");
+        DEFAULT_LINES.put("stuck", "No problem, let's sort it out. What do you see on your screen?");
+        DEFAULT_LINES.put("anythingElse", "Sure! What else can I help with?");
+        DEFAULT_LINES.put("goodbye", "Thanks for calling, and have a great day!");
+        DEFAULT_LINES.put("transfer", "I'll pass you to someone on the service desk team. They'll see everything we've "
+                + "covered, so you won't need to repeat yourself.");
+    }
+
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z]+)}");
+
+    /**
+     * Fixed, so no script can drop it: the caller is talking to an AI, the call is transcribed but not recorded, and
+     * a person is one ask away.
+     */
+    String disclosure() {
+        String name = settings.get().phone.assistantName.strip();
+        return (name.isEmpty() ? "I'm your AI assistant." : "I'm " + name + ", an AI assistant.")
+                + " Just so you know, this call is transcribed but not recorded, and you can ask for a person at any time.";
+    }
+
+    /** A line from the script (or the built-in one), with its placeholders filled in. Unknown placeholders are dropped. */
+    String line(String key, Map<String, String> vars) {
+        String custom = scriptLine(settings.get().phone.script, key);
+        String template = custom == null || custom.isBlank() ? DEFAULT_LINES.get(key) : custom;
+        Map<String, String> all = new java.util.HashMap<>(vars);
+        all.put("disclosure", disclosure());
+        all.put("company", directory.company().replaceAll("(?i)\\s+(corp|corporation|inc|ltd|llc)\\.?$", ""));
+        String name = settings.get().phone.assistantName.strip();
+        all.put("assistantName", name.isEmpty() ? "your AI assistant" : name);
+        Matcher m = PLACEHOLDER.matcher(template);
+        StringBuilder b = new StringBuilder();
+        while (m.find()) {
+            m.appendReplacement(b, Matcher.quoteReplacement(all.getOrDefault(m.group(1), "")));
+        }
+        m.appendTail(b);
+        return b.toString().replaceAll("\\s{2,}", " ").strip();
+    }
+
+    private static String scriptLine(AppSettings.Script s, String key) {
+        return switch (key) {
+            case "greeting" -> s.greeting;
+            case "greetingPhone" -> s.greetingPhone;
+            case "verified" -> s.verified;
+            case "ticketOpened" -> s.ticketOpened;
+            case "resolved" -> s.resolved;
+            case "stepsIntro" -> s.stepsIntro;
+            case "nextStep" -> s.nextStep;
+            case "allStepsDone" -> s.allStepsDone;
+            case "fixed" -> s.fixed;
+            case "stuck" -> s.stuck;
+            case "anythingElse" -> s.anythingElse;
+            case "goodbye" -> s.goodbye;
+            case "transfer" -> s.transfer;
+            default -> null;
+        };
+    }
+
+    // ---- Tools and behaviour from the Voice assistant page ----
+
+    private static final Pattern STATUS = Pattern.compile("(?i)\\b(status|update|news|progress)\\b.{0,30}\\b(tickets?|incidents?|cases?|requests?)\\b"
+            + "|\\bmy (open )?(tickets|incidents|cases)\\b|\\bany (news|update)\\b");
+
+    /** The caller asked how their tickets are going: their open tickets, newest first, at most three. */
+    private void ticketStatus(CallSession c) {
+        List<Ticket> open = index.list(new com.resolvedesk.incident.IncidentIndex.Filter(null, null, c.verifiedEmployeeId, null), 0, 20)
+                .tickets().stream().filter(t -> !t.state().done()).toList();
+        StringBuilder b = new StringBuilder();
+        if (open.isEmpty()) {
+            b.append("You don't have any open tickets right now.");
+        } else {
+            b.append(open.size() == 1 ? "You have one open ticket. " : "You have " + open.size() + " open tickets. ");
+            for (Ticket t : open.subList(0, Math.min(3, open.size()))) {
+                Person who = t.assignedTo() == null ? null : directory.get(t.assignedTo());
+                b.append(t.number()).append(", about ").append(lowerFirst(trimEnd(t.shortDescription()))).append(", is ")
+                        .append(t.state() == Ticket.State.NEW ? "waiting to be picked up" : "in progress")
+                        .append(who == null || Directory.AI_ID.equals(who.id()) ? "" : " with " + firstName(who))
+                        .append(t.assignmentGroup() == null ? "" : " in " + t.assignmentGroup()).append(". ");
+            }
+            if (open.size() > 3) {
+                b.append("The rest are on My tickets in the portal. ");
+            }
+        }
+        c.stage = CallSession.Stage.ANYTHING_ELSE;
+        ai(c, b.append("Is there anything else I can help with?").toString());
+    }
+
+    /** A topic the service desk redirects elsewhere, matched on any of its keywords; null when none match. */
+    private AppSettings.Redirect redirect(String said) {
+        String low = " " + said.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ") + " ";
+        for (AppSettings.Redirect r : settings.get().phone.redirects) {
+            for (String k : r.keywords.split(",")) {
+                String key = k.strip().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ");
+                if (!key.isBlank() && low.contains(" " + key + " ")) {
+                    return r;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean asksForPerson(String said) {
+        String low = said.toLowerCase(Locale.ROOT);
+        return WANTS_PERSON.matcher(said).find()
+                || settings.get().phone.transferPhrases.stream().anyMatch(p -> !p.isBlank() && low.contains(p.strip().toLowerCase(Locale.ROOT)));
+    }
+
     // ---- Helpers ----
 
     record Understanding(boolean clear, String question, String summary, String details) {}
@@ -769,7 +926,7 @@ public class CallService {
                  "summary": "the problem as a ticket title, under 12 words, like 'VPN won't connect from home'",
                  "details": "what the caller described, in the third person, one to three sentences"}
                 The problem is clear when you know what isn't working and roughly how it fails. Never ask for a \
-                password, a PIN or a code.""";
+                password, a PIN or a code.""" + guidance();
         try {
             JsonNode n = JSON.readTree(ollama.chatJson(model, UNDERSTAND, prompt, 250));
             String summary = n.path("summary").asString("").trim();
@@ -785,6 +942,13 @@ public class CallService {
         } catch (RuntimeException e) {
             return fallback;
         }
+    }
+
+    /** The admin's instructions, as guidance for tone and what to ask; they can't change identity or account rules. */
+    private String guidance() {
+        String g = settings.get().phone.instructions.strip();
+        return g.isEmpty() ? "" : "\n\nGuidance from the service desk on tone and what to ask (it can't change identity "
+                + "checks, account rules or what you may reveal):\n" + g;
     }
 
     private AgentRun waitFor(Supplier<AgentRun> work) {
@@ -813,10 +977,7 @@ public class CallService {
             journal.add(c.ticket, TicketJournal.Kind.WORK_NOTE, Directory.AI_ID, "AI Specialist", "AI",
                     "Call " + c.number + " was passed to a person: " + reason, "phone");
         }
-        ai(c, c.ticket != null
-                ? "I'll pass you to someone on the service desk team. They'll see ticket " + c.ticket
-                        + " and everything we've covered, so you won't need to repeat yourself."
-                : "I'll pass you to someone on the service desk team now.");
+        ai(c, line("transfer", Map.of("ticket", c.ticket == null ? "" : c.ticket)));
         c.stage = CallSession.Stage.TRANSFERRED;
         c.endedAt = clock.get();
     }

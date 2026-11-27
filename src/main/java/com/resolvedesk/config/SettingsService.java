@@ -60,6 +60,21 @@ public class SettingsService {
     }
 
     private static void validate(AppSettings s) {
+        // The disclosure that it's an AI, transcribed, and that a person is one ask away can't be scripted out.
+        for (String g : java.util.List.of(s.phone.script.greeting, s.phone.script.greetingPhone)) {
+            if (!g.isBlank() && !g.contains("{disclosure}")) {
+                throw new IllegalArgumentException("A greeting must include {disclosure}, which tells callers they're talking "
+                        + "to an AI, that the call is transcribed, and that they can ask for a person.");
+            }
+        }
+        for (AppSettings.Redirect r : s.phone.redirects) {
+            if (r.keywords.isBlank() || r.reply.isBlank()) {
+                throw new IllegalArgumentException("Each redirected topic needs keywords and a reply.");
+            }
+        }
+        if (s.phone.transferPhrases.size() > 50 || s.phone.redirects.size() > 50) {
+            throw new IllegalArgumentException("Up to 50 transfer phrases and 50 redirected topics.");
+        }
         if (s.index.chunkOverlap >= s.index.chunkSize) {
             throw new IllegalArgumentException("Chunk overlap must be smaller than chunk size.");
         }

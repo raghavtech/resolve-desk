@@ -64,6 +64,9 @@ public class AuthFilter extends OncePerRequestFilter {
         if (EMPLOYEE_TICKET_ACTION.matcher(path).matches()) {
             return Person.Role.EMPLOYEE;
         }
+        if ((path.startsWith("/api/org/people") || path.startsWith("/api/org/groups")) && !method.equals("GET")) {
+            return Person.Role.ADMIN;
+        }
         if (path.startsWith("/api/tickets") || path.startsWith("/api/agent") || path.startsWith("/api/org")
                 || path.startsWith("/api/dashboard")) {
             return Person.Role.AGENT;

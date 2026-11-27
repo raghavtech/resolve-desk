@@ -87,6 +87,11 @@ public class Sessions {
             sessions.remove(token);
             return null;
         }
+        if (!directory.active(s.personId())) {
+            // Deactivated or deleted since signing in: the session ends at once.
+            sessions.remove(token);
+            return null;
+        }
         sessions.put(token, new Session(s.personId(), Instant.now().plus(IDLE)));
         return directory.get(s.personId());
     }

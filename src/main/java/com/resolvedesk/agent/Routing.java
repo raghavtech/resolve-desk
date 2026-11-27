@@ -6,6 +6,11 @@ import com.resolvedesk.incident.Ticket;
 public final class Routing {
     private Routing() {}
 
+    /** Every group {@link #group} can return. These can't be deleted while routing sends tickets to them. */
+    public static final java.util.Set<String> TARGETS = java.util.Set.of("Service Desk", "Identity & Access",
+            "Network Operations", "Messaging", "End User Computing", "HR Operations", "Payroll", "Benefits",
+            "Customer Support", "Billing Support");
+
     public static String group(Ticket.Category category, String subCategory) {
         String s = subCategory == null ? "" : subCategory;
         return switch (category) {
