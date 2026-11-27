@@ -152,6 +152,20 @@ public class TicketService {
         return saveOne(done);
     }
 
+    /**
+     * The requester no longer needs help. An open ticket closes without a resolution, so it never becomes a searchable
+     * past incident; a resolved one keeps its resolution.
+     */
+    public Ticket closeByRequester(String number) {
+        Ticket t = require(number);
+        if (t.state() == Ticket.State.CLOSED) {
+            throw new IllegalArgumentException("Ticket " + number + " is already closed.");
+        }
+        boolean resolved = t.state() == Ticket.State.RESOLVED;
+        return saveOne(t.withOutcome(Ticket.State.CLOSED, resolved ? t.resolution() : null, t.assignmentGroup(),
+                resolved && t.resolvedAt() != null ? t.resolvedAt() : clock.get()));
+    }
+
     public Ticket reopen(String number) {
         Ticket t = index.get(number);
         if (t == null) {

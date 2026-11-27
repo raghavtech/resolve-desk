@@ -43,6 +43,17 @@ public class MeController {
         return directory.inbox(all && p.staff() ? null : p.id(), 100);
     }
 
+    /** Unread messages, for the sidebar badge. */
+    @GetMapping("/inbox/unread")
+    public Map<String, Long> unread() {
+        return Map.of("count", directory.unread(CurrentUser.get().id()));
+    }
+
+    @PostMapping("/inbox/{id}/read")
+    public Directory.Message read(@PathVariable String id) {
+        return directory.markRead(CurrentUser.get().id(), id);
+    }
+
     @GetMapping("/reset/{token}")
     public Map<String, Object> resetLink(@PathVariable String token) {
         Directory.ResetLink r = directory.resetLink(token);

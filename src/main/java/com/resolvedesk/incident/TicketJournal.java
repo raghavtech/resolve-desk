@@ -34,10 +34,11 @@ public class TicketJournal {
 
     /**
      * @param authorRole EMPLOYEE, AGENT, ADMIN or AI
-     * @param tag        what the entry is for, like "question", "resolution", "handoff" or "approval", or null
+     * @param tag         what the entry is for, like "question", "resolution", "handoff" or "approval", or null
+     * @param attachments files added with the entry; null in entries written before attachments existed
      */
     public record Entry(String id, String ticket, Kind kind, String authorId, String authorName, String authorRole,
-                        String text, String tag, Instant at) {}
+                        String text, String tag, Instant at, List<TicketAttachments.Attachment> attachments) {}
 
     private final Path dir;
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
@@ -53,11 +54,17 @@ public class TicketJournal {
     }
 
     public Entry add(String ticket, Kind kind, String authorId, String authorName, String authorRole, String text, String tag) {
-        if (text == null || text.isBlank()) {
+        return add(ticket, kind, authorId, authorName, authorRole, text, tag, List.of());
+    }
+
+    /** An entry with files. The text may be empty when there are files. */
+    public Entry add(String ticket, Kind kind, String authorId, String authorName, String authorRole, String text, String tag,
+                     List<TicketAttachments.Attachment> attachments) {
+        if ((text == null || text.isBlank()) && attachments.isEmpty()) {
             throw new IllegalArgumentException("The note is empty.");
         }
         Entry e = new Entry(clock.get().toEpochMilli() + "-" + SEQ.incrementAndGet(), ticket, kind, authorId, authorName,
-                authorRole, text.strip(), tag, clock.get());
+                authorRole, text == null ? "" : text.strip(), tag, clock.get(), List.copyOf(attachments));
         synchronized (lock(ticket)) {
             List<Entry> all = new ArrayList<>(read(ticket));
             all.add(e);

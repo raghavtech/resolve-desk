@@ -24,7 +24,9 @@ public class AuthFilter extends OncePerRequestFilter {
 
     private static final Pattern TICKET = Pattern.compile("/api/tickets/[A-Za-z0-9_-]+");
     private static final Pattern EMPLOYEE_TICKET_ACTION =
-            Pattern.compile("/api/tickets/[A-Za-z0-9_-]+/(journal|agent|comments|confirm|reopen)");
+            Pattern.compile("/api/tickets/[A-Za-z0-9_-]+/(journal|agent|comments|confirm|reopen|close|attachments)");
+    /** A file on a ticket; the controller still checks the person may see that ticket. */
+    private static final Pattern TICKET_FILE = Pattern.compile("/api/tickets/[A-Za-z0-9_-]+/attachments/[0-9a-f]{24}");
 
     /** The least role a request needs, or null when it needs no sign-in at all. */
     static Person.Role required(String method, String path) {
@@ -48,6 +50,9 @@ public class AuthFilter extends OncePerRequestFilter {
             return Person.Role.ADMIN;
         }
         if (method.equals("GET") && TICKET.matcher(path).matches()) {
+            return Person.Role.EMPLOYEE;
+        }
+        if (method.equals("GET") && TICKET_FILE.matcher(path).matches()) {
             return Person.Role.EMPLOYEE;
         }
         if (EMPLOYEE_TICKET_ACTION.matcher(path).matches()) {

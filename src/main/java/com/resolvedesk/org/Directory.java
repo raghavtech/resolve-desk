@@ -75,6 +75,8 @@ public class Directory {
         /** A password reset token the message links to, or null. */
         public String resetToken;
         public String ticket;
+        /** When the recipient opened it, or null while unread. */
+        public Instant readAt;
     }
 
     public static class ResetLink {
@@ -301,6 +303,21 @@ public class Directory {
                 .sorted(Comparator.comparing((Message m) -> m.at).reversed()).limit(limit).map(Directory::copyMessage).toList();
     }
 
+    /** Marks one of the person's own messages as read. Someone else's message is treated as not found. */
+    public synchronized Message markRead(String personId, String messageId) {
+        Message m = state.messages.stream().filter(x -> x.id.equals(messageId) && x.to.equals(personId)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("No such message."));
+        if (m.readAt == null) {
+            m.readAt = Instant.now();
+            save();
+        }
+        return copyMessage(m);
+    }
+
+    public synchronized long unread(String personId) {
+        return state.messages.stream().filter(m -> m.to.equals(personId) && m.readAt == null).count();
+    }
+
     /** Clears accounts, messages and reset links: the demo's starting state. */
     public synchronized void reset() {
         state = new State();
@@ -375,6 +392,7 @@ public class Directory {
         c.at = m.at;
         c.resetToken = m.resetToken;
         c.ticket = m.ticket;
+        c.readAt = m.readAt;
         return c;
     }
 }

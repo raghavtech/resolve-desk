@@ -66,6 +66,8 @@ public class ResolverAgent {
     private final AgentRunStore runs;
     private final AgentTraceStore traces;
     private final com.resolvedesk.experience.ExperienceService experience;
+    /** Files on the ticket; the ends of text logs go to the explorer as context. Null in some tests. */
+    private final com.resolvedesk.incident.TicketAttachments attachments;
     /** The trace of the run this thread is working on, so helpers can add to it without passing it around. */
     private final ThreadLocal<Tracer> current = new ThreadLocal<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
@@ -79,7 +81,9 @@ public class ResolverAgent {
     public ResolverAgent(SettingsService settings, IncidentIndex index, TicketService tickets, TicketJournal journal,
                          Directory directory, ResolutionService resolution, TriageService triage, Explorer explorer,
                          Critic critic, Policy policy, Remediation remediation, AgentRunStore runs,
-                         AgentTraceStore traces, com.resolvedesk.experience.ExperienceService experience) {
+                         AgentTraceStore traces, com.resolvedesk.experience.ExperienceService experience,
+                         com.resolvedesk.incident.TicketAttachments attachments) {
+        this.attachments = attachments;
         this.settings = settings;
         this.index = index;
         this.tickets = tickets;
@@ -653,6 +657,19 @@ public class ResolverAgent {
         return submit(number, "requester replied");
     }
 
+    /** The requester closed the ticket: a run still waiting on them, or on an approval, stops waiting. */
+    public void closedByRequester(String number) {
+        AgentRun run = runs.latest(number);
+        if (run != null && run.open()) {
+            run.status = AgentRun.Status.CLOSED;
+            run.awaitingReply = false;
+            run.finishedAt = clock.get();
+            run.actions.stream().filter(a -> a.status == AgentRun.ActionStatus.PENDING_APPROVAL)
+                    .forEach(a -> a.status = AgentRun.ActionStatus.SKIPPED);
+            step(run, AgentRun.Role.RESOLVER, "Closed by the requester", "They no longer need help.", 0);
+        }
+    }
+
     /** After a reopen, an AI-resolved ticket goes to a person rather than back to the AI. */
     public void reopened(Ticket t, Person by) {
         String runId = UUID.randomUUID().toString();
@@ -888,11 +905,17 @@ public class ResolverAgent {
     private String reply(AgentRun run, Ticket t, boolean resolved) {
         Person requester = directory.get(t.requesterId());
         StringBuilder b = new StringBuilder();
-        b.append("Hi ").append(requester == null ? "there" : requester.firstName()).append(", ");
+        // The greeting is its own line, so a summary like "Uninstall AnyConnect, install GlobalProtect…" reads as a
+        // sentence rather than being spliced into "Hi Nina, …".
+        b.append("Hi ").append(requester == null ? "there" : requester.firstName()).append(",\n\n");
         String summary = run.plan.summary() == null ? "" : run.plan.summary().trim();
         // The model sometimes writes the summary for staff ("the requester…"); then a plain opener reads better.
         if (summary.isEmpty() || summary.toLowerCase(Locale.ROOT).contains("requester")) {
-            summary = resolved ? "here's what I did about your ticket." : "here are the documented steps for this problem.";
+            summary = resolved ? "Here's what I did about your ticket." : "Here are the documented steps for this problem.";
+        }
+        summary = Character.toUpperCase(summary.charAt(0)) + summary.substring(1);
+        if (!summary.matches("(?s).*[.!?]$")) {
+            summary += ".";
         }
         b.append(forRequester(summary, t, requester));
         b.append("\n\n");
@@ -1010,6 +1033,12 @@ public class ResolverAgent {
         for (TicketJournal.Entry e : journal.list(number, false)) {
             if ("question".equals(e.tag()) || !Directory.AI_ID.equals(e.authorId())) {
                 b.append(Directory.AI_ID.equals(e.authorId()) ? "AI specialist: " : "Requester: ").append(e.text()).append('\n');
+                // The end of an attached log is where the error usually is, so the explorer sees it as context.
+                for (var a : e.attachments() == null ? List.<com.resolvedesk.incident.TicketAttachments.Attachment>of() : e.attachments()) {
+                    var stored = attachments == null ? null : attachments.get(number, a.id());
+                    String tail = stored == null ? null : attachments.textTail(stored, 1500);
+                    b.append("  [attached ").append(a.name()).append(tail == null ? "]" : ", last lines:\n" + tail + "\n  ]").append('\n');
+                }
             }
         }
         return b.toString().trim();

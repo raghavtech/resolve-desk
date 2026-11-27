@@ -48,6 +48,12 @@ class AuthRulesTest {
         assertThat(AuthFilter.required("GET", "/api/playbooks")).isEqualTo(Person.Role.AGENT);
         assertThat(AuthFilter.required("POST", "/api/playbooks/PB0001/approve")).isEqualTo(Person.Role.AGENT);
         assertThat(AuthFilter.required("DELETE", "/api/playbooks/PB0001/approve")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/close")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/attachments")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("GET", "/api/tickets/INC0010001/attachments/0123456789abcdef01234567")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/assign")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("PUT", "/api/playbooks/PB0001")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("DELETE", "/api/playbooks/PB0001/edit")).isEqualTo(Person.Role.AGENT);
         assertThat(AuthFilter.required("DELETE", "/api/playbooks")).isEqualTo(Person.Role.ADMIN);
         assertThat(AuthFilter.required("GET", "/api/eval/reports/latest")).isEqualTo(Person.Role.ADMIN);
     }

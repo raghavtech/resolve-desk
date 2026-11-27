@@ -57,6 +57,10 @@ public class TicketController {
     private final Directory directory;
     private final SettingsService settings;
     private final com.resolvedesk.experience.ExperienceService experience;
+    private final com.resolvedesk.incident.TicketAttachments attachments;
+    /** A requester asking where things stand gets an automatic status update. */
+    private static final java.util.regex.Pattern STATUS_QUESTION = java.util.regex.Pattern.compile(
+            "(?i)\\b(status|any (news|update)|update on|progress|eta|how long|when will|still waiting)\\b");
     private final ExecutorService pool = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "resolve");
         t.setDaemon(true);
@@ -66,7 +70,9 @@ public class TicketController {
     public TicketController(IncidentIndex index, TicketService tickets, IncidentSearchService search, ResolutionService resolution,
                             TriageService triage, TicketJournal journal, ResolverAgent agent, AgentRunStore runs,
                             com.resolvedesk.agent.AgentTraceStore traces, Directory directory, SettingsService settings,
-                            com.resolvedesk.experience.ExperienceService experience) {
+                            com.resolvedesk.experience.ExperienceService experience,
+                            com.resolvedesk.incident.TicketAttachments attachments) {
+        this.attachments = attachments;
         this.traces = traces;
         this.experience = experience;
         this.index = index;
@@ -246,15 +252,126 @@ public class TicketController {
     @PostMapping("/{number}/comments")
     public TicketJournal.Entry comment(@PathVariable String number, @Valid @RequestBody NewEntry req) {
         Person me = CurrentUser.get();
-        Ticket t = visible(number);
+        Ticket t = writable(number, me);
         TicketJournal.Kind kind = me.staff() && req.kind() != null ? req.kind() : TicketJournal.Kind.COMMENT;
         TicketJournal.Entry e = journal.add(number, kind, me.id(), me.name(), me.role().name(), req.text(), null);
-        if (kind == TicketJournal.Kind.COMMENT && me.id().equals(t.requesterId())) {
-            agent.replied(number);
-        } else if (kind == TicketJournal.Kind.COMMENT && me.staff()) {
-            notifyRequester(t, "Update on " + t.number() + ": " + t.shortDescription(), me.name() + " wrote:\n\n" + req.text().trim());
-        }
+        posted(t, me, kind, req.text());
         return e;
+    }
+
+    /** Files with an optional comment: logs, screenshots, anything that adds context. Requesters add comments only. */
+    @PostMapping(value = "/{number}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public TicketJournal.Entry attach(@PathVariable String number, @RequestParam("files") List<MultipartFile> files,
+                                      @RequestParam(value = "text", required = false) String text,
+                                      @RequestParam(value = "kind", required = false) TicketJournal.Kind kind) throws IOException {
+        Person me = CurrentUser.get();
+        Ticket t = writable(number, me);
+        TicketJournal.Kind k = me.staff() && kind != null ? kind : TicketJournal.Kind.COMMENT;
+        if (files == null || files.isEmpty() || files.stream().allMatch(MultipartFile::isEmpty)) {
+            throw new IllegalArgumentException("Choose at least one file.");
+        }
+        if (files.size() > 5) {
+            throw new IllegalArgumentException("Add at most 5 files at a time.");
+        }
+        if (text != null && text.length() > 20000) {
+            throw new IllegalArgumentException("The comment is too long.");
+        }
+        // Check every file before storing any, so a rejected upload leaves nothing half-done.
+        for (MultipartFile f : files) {
+            if (f.getSize() > com.resolvedesk.incident.TicketAttachments.MAX_BYTES) {
+                throw new IllegalArgumentException("\"" + f.getOriginalFilename() + "\" is larger than "
+                        + (com.resolvedesk.incident.TicketAttachments.MAX_BYTES >> 20) + " MB.");
+            }
+        }
+        List<com.resolvedesk.incident.TicketAttachments.Attachment> added = new java.util.ArrayList<>();
+        for (MultipartFile f : files) {
+            if (!f.isEmpty()) {
+                added.add(attachments.save(number, f.getOriginalFilename(), f.getContentType(), f.getBytes(), k, me.id()).view());
+            }
+        }
+        TicketJournal.Entry e = journal.add(number, k, me.id(), me.name(), me.role().name(), text, "attachment", added);
+        posted(t, me, k, (text == null || text.isBlank() ? "" : text.trim() + "\n\n") + "Attached: "
+                + String.join(", ", added.stream().map(com.resolvedesk.incident.TicketAttachments.Attachment::name).toList()));
+        return e;
+    }
+
+    /** Always a download, never shown inline: an uploaded HTML or SVG file must not run in the app's origin. */
+    @GetMapping("/{number}/attachments/{id}")
+    public org.springframework.http.ResponseEntity<byte[]> download(@PathVariable String number, @PathVariable String id) {
+        Person me = CurrentUser.get();
+        visible(number);
+        var s = attachments.get(number, id);
+        if (s == null || (s.kind() == TicketJournal.Kind.WORK_NOTE && !me.staff())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such file.");
+        }
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header("Content-Disposition", org.springframework.http.ContentDisposition.attachment()
+                        .filename(s.name(), StandardCharsets.UTF_8).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "private, no-store")
+                .body(attachments.bytes(s));
+    }
+
+    public record Close(@jakarta.validation.constraints.Size(max = 2000) String comment) {}
+
+    /** The requester no longer needs help and closes the ticket, saying why. */
+    @PostMapping("/{number}/close")
+    public Ticket close(@PathVariable String number, @Valid @RequestBody Close req) {
+        Person me = CurrentUser.get();
+        Ticket before = visible(number);
+        if (!me.id().equals(before.requesterId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the requester can close their ticket. Staff resolve it instead.");
+        }
+        if (agent.busy(number)) {
+            throw new IllegalArgumentException("The AI specialist is working on this ticket right now. Try again in a moment.");
+        }
+        Ticket t = tickets.closeByRequester(number);
+        String why = req.comment() == null || req.comment().isBlank() ? "" : "\n\n" + req.comment().trim();
+        journal.add(number, TicketJournal.Kind.COMMENT, me.id(), me.name(), me.role().name(),
+                "Closed the ticket: I no longer need help." + why, "closed");
+        agent.closedByRequester(number);
+        return t;
+    }
+
+    /** What happens after a comment or files are added: the AI resumes, the requester hears from staff, or a status reply. */
+    private void posted(Ticket t, Person me, TicketJournal.Kind kind, String text) {
+        if (kind == TicketJournal.Kind.COMMENT && me.id().equals(t.requesterId())) {
+            if (!agent.replied(t.number()) && !t.state().done() && STATUS_QUESTION.matcher(text).find()) {
+                journal.add(t.number(), TicketJournal.Kind.COMMENT, Directory.AI_ID, "AI Specialist", "AI", statusText(t), "status");
+            }
+        } else if (kind == TicketJournal.Kind.COMMENT && me.staff()) {
+            notifyRequester(t, "Update on " + t.number() + ": " + t.shortDescription(), me.name() + " wrote:\n\n" + text.trim());
+        }
+    }
+
+    /** Where the ticket stands, in the requester's terms. */
+    private String statusText(Ticket t) {
+        StringBuilder b = new StringBuilder("Here's where your ticket stands: ");
+        if (t.state() == Ticket.State.NEW) {
+            b.append("it's waiting to be picked up.");
+        } else if (Directory.AI_ID.equals(t.assignedTo())) {
+            AgentRun run = runs.latest(t.number());
+            b.append(run != null && run.status == AgentRun.Status.AWAITING_REQUESTER
+                    ? "I've sent you steps above and I'm waiting to hear whether they fixed it."
+                    : run != null && run.status == AgentRun.Status.AWAITING_APPROVAL
+                    ? "the fix is waiting for a member of the support team to approve it."
+                    : "I'm working on it.");
+        } else {
+            Person who = t.assignedTo() == null ? null : directory.get(t.assignedTo());
+            b.append(who == null ? "it's in the " + (t.assignmentGroup() == null ? "support" : t.assignmentGroup())
+                    + " queue, waiting for someone to take it." : "it's assigned to " + who.name() + " in " + t.assignmentGroup() + ".");
+        }
+        return b.append(" Your comment is on the ticket, so whoever works on it will see it.").toString();
+    }
+
+    /** Visible, and still open to new comments: a closed ticket takes none from the requester. */
+    private Ticket writable(String number, Person me) {
+        Ticket t = visible(number);
+        if (t.state() == Ticket.State.CLOSED && !me.staff()) {
+            throw new IllegalArgumentException("This ticket is closed. Reopen it, or file a new one.");
+        }
+        return t;
     }
 
     public record Confirm(boolean fixed) {}
@@ -328,6 +445,7 @@ public class TicketController {
             journal.deleteAll();
             runs.deleteAll();
             traces.deleteAll();
+            attachments.deleteAll();
         }
         return tickets.importFile(file.getOriginalFilename(), new String(file.getBytes(), StandardCharsets.UTF_8), replace);
     }
@@ -338,6 +456,7 @@ public class TicketController {
             journal.deleteAll();
             runs.deleteAll();
             traces.deleteAll();
+            attachments.deleteAll();
         }
         return tickets.importSample(replace);
     }

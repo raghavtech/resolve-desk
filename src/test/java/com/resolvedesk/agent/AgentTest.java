@@ -52,6 +52,7 @@ class AgentTest {
     AgentRunStore runs;
     AgentTraceStore traces;
     com.resolvedesk.experience.ExperienceService experience;
+    com.resolvedesk.incident.TicketAttachments attachments;
     ResolverAgent agent;
     KnowledgeService knowledge;
 
@@ -134,7 +135,8 @@ class AgentTest {
                 new TriageService(settings, search, ollama), new Explorer(ollama), new Critic(ollama),
                 new Policy(directory), new Remediation(directory), runs, traces,
                 experience = new com.resolvedesk.experience.ExperienceService(settings, index, runs,
-                        new PiiRedactor(directory), new ChangeService(settings, index, kb), ollama));
+                        new PiiRedactor(directory), new ChangeService(settings, index, kb), ollama),
+                attachments = new com.resolvedesk.incident.TicketAttachments(settings));
 
         Instant old = Instant.now().minus(Duration.ofDays(20));
         index.upsert(List.of(new Ticket("INC0000001", Ticket.Category.IT, Ticket.State.RESOLVED,
@@ -536,6 +538,76 @@ class AgentTest {
         experience.consolidate();
         assertThat(experience.playbook(pb.id).level).isEqualTo(com.resolvedesk.experience.Playbook.Level.ASSISTED);
         assertThat(experience.approve(pb.id, "Lead").level).isEqualTo(com.resolvedesk.experience.Playbook.Level.REFLEX);
+    }
+
+    @Test
+    void attachedLogsAreStoredSafelyAndTheirEndsReachTheExplorer() {
+        Ticket t = file(MAYA, "Outlook crashes on start", "It closes right after the splash screen.");
+        byte[] log = ("line\n".repeat(2000) + "FATAL: profile store ost corrupted (0x8004010F)\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var stored = attachments.save(t.number(), "../../etc/outlook.log", "text/plain", log,
+                com.resolvedesk.incident.TicketJournal.Kind.COMMENT, MAYA);
+        // The path is stripped from the name, and the file is kept under a random id.
+        assertThat(stored.name()).isEqualTo("outlook.log");
+        assertThat(stored.id()).matches("[0-9a-f]{24}");
+        assertThat(attachments.get(t.number(), "../index.json")).isNull();
+        journal.add(t.number(), com.resolvedesk.incident.TicketJournal.Kind.COMMENT, MAYA, "Maya Singh", "EMPLOYEE",
+                "Here's the log.", "attachment", List.of(stored.view()));
+        ollama.plan = "{\"interpretation\": \"x\", \"summary\": \"x\", \"steps\": []}";
+
+        agent.process(t.number(), "new ticket");
+
+        synchronized (ollama.prompts) {
+            assertThat(ollama.prompts).anyMatch(p -> p.contains("[attached outlook.log, last lines:") && p.contains("0x8004010F"));
+        }
+        // Binary files and oversized files aren't read or stored.
+        var image = attachments.save(t.number(), "shot.png", "image/png", new byte[] {(byte) 0x89, 'P', 'N', 'G', (byte) 0xFF},
+                com.resolvedesk.incident.TicketJournal.Kind.COMMENT, MAYA);
+        assertThat(attachments.textTail(image, 100)).isNull();
+        assertThatThrownBy(() -> attachments.save(t.number(), "big.log", "text/plain",
+                new byte[(int) com.resolvedesk.incident.TicketAttachments.MAX_BYTES + 1],
+                com.resolvedesk.incident.TicketJournal.Kind.COMMENT, MAYA)).hasMessageContaining("larger than");
+    }
+
+    @Test
+    void aRequesterClosingAnOpenTicketLeavesNoSearchablePastIncident() {
+        Ticket t = file(MAYA, "Forgot my password", "I forgot my network password.");
+        ollama.plan = """
+                {"interpretation": "Forgotten password", "summary": "You can reset it yourself.", "steps": [
+                  {"type": "user", "text": "Open login.acme.example and choose Forgot password.", "cites": ["%s"]}]}"""
+                .formatted(articleNumber);
+        AgentRun run = agent.process(t.number(), "new ticket");
+        assertThat(run.status).isEqualTo(AgentRun.Status.AWAITING_REQUESTER);
+
+        Ticket closed = tickets.closeByRequester(t.number());
+        agent.closedByRequester(t.number());
+
+        assertThat(closed.state()).isEqualTo(Ticket.State.CLOSED);
+        assertThat(closed.searchable()).isFalse();
+        assertThat(runs.latest(t.number()).status).isEqualTo(AgentRun.Status.CLOSED);
+        assertThat(experience.overview().stats().lessons()).isZero();
+        assertThatThrownBy(() -> tickets.closeByRequester(t.number())).hasMessageContaining("already closed");
+    }
+
+    @Test
+    void inboxMessagesAreUnreadUntilTheirRecipientOpensThem() {
+        var m = directory.send(MAYA, "Update", "Body", null);
+        assertThat(directory.unread(MAYA)).isEqualTo(1);
+        assertThatThrownBy(() -> directory.markRead("E2012", m.id)).hasMessageContaining("No such message");
+        assertThat(directory.markRead(MAYA, m.id).readAt).isNotNull();
+        assertThat(directory.unread(MAYA)).isZero();
+    }
+
+    @Test
+    void ticketNumbersAreNeverReusedAfterARestart() throws Exception {
+        Ticket first = file(MAYA, "First problem", "x");
+        Ticket second = file(MAYA, "Second problem", "x");
+        index.close();
+        index = new IncidentIndex(settings, ollama);
+        // An update to an older ticket comes first, as when a run or an approval touches it after a restart.
+        index.upsert(List.of(index.get(first.number())));
+        String next = index.nextNumber(Ticket.Category.IT);
+        assertThat(next).isNotIn(first.number(), second.number());
+        assertThat(next).isEqualTo("INC" + String.format("%07d", Integer.parseInt(second.number().substring(3)) + 1));
     }
 
     @Test

@@ -51,7 +51,7 @@ public enum Action {
         return switch (this) {
             case UNLOCK_ACCOUNT -> "Unlocked your Acme network account. You can sign in to your laptop and email again.";
             case SEND_PASSWORD_RESET_LINK -> "Sent a password reset link to {email}. It works once and expires in {minutes} "
-                    + "minutes. You'll also find it under My account.";
+                    + "minutes. You'll also find it in your Inbox.";
         };
     }
 

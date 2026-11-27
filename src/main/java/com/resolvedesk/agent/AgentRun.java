@@ -18,7 +18,9 @@ public class AgentRun {
         HANDED_OFF,
         FAILED,
         /** Replaced by a newer run, for example after the requester answered a question. */
-        CONTINUED
+        CONTINUED,
+        /** The requester closed the ticket while the run waited on them or a person. */
+        CLOSED
     }
 
     public enum Role { RESOLVER, EXPLORER, CRITIC, REMEDIATION }
