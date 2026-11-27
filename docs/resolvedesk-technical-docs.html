@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="ResolveDesk technical documentation: stack, architecture, RAG pipelines, AI specialist, voice assistant and tuning.">
+<title>ResolveDesk Technical Docs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700;800&family=Red+Hat+Text:ital,wght@0,400;0,500;0,600;1,400&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: engineering reference for the people who run and tune ResolveDesk
+   IDEA a lab manual: oxford-blue binder spine (the explorer) beside white pages of numbered procedures
+   PICTURE the system map on the first screen; each pipeline drawn as a route of numbered stations
+   COLOUR white ground, oxford blue #0b1f4b, magenta #e0115f for the thing that matters; night #070f26
+   TYPE Red Hat Display 700 + Red Hat Text, Red Hat Mono for settings and code
+   LAYOUT laptop: 290px explorer spine left, reading column right; phone: explorer folds into a top drawer */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a1228);--ink:light-dark(#121826,#e6eaf5);--muted:light-dark(#525c70,#a3adc4);--line:light-dark(#dfe3ec,#26314f);--panel:light-dark(#f4f6fb,#111b38);--navy:light-dark(#0b1f4b,#070f26);--navy-ink:#e9eefc;--navy-muted:#9fb0d8;--accent:light-dark(#c80f55,#ff5a92);--accent-soft:light-dark(#fde7ef,#3a1027);--blue:light-dark(#1d3fb8,#8fb0ff);--blue-soft:light-dark(#e8eefc,#16244a);--ok:light-dark(#0f7a4a,#5fd39a);--code:light-dark(#f2f4f9,#0e1733)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip;margin:0}
+h1,h2,h3,h4{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.1;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(34px,4.4vw,50px);font-weight:800}
+h2{font-size:30px;font-weight:700;margin:0 0 6px}
+h3{font-size:21px;font-weight:700;margin:34px 0 8px}
+h4{font-size:17px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+a{color:var(--blue)}
+code,.mono{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:.88em}
+code{background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font:14px/1.55 "Red Hat Mono",monospace;margin:0 0 14px}
+pre code{background:none;padding:0}
+ul,ol{margin:0 0 14px;padding-left:22px;max-width:72ch}
+li{margin:3px 0}
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr);min-height:100vh}
+.spine{background:var(--navy);color:var(--navy-ink);position:sticky;top:0;height:100vh;overflow-y:auto;padding:22px 16px 30px max(16px,env(safe-area-inset-left,0px))}
+.brand{font-family:"Red Hat Display";font-weight:800;font-size:21px;letter-spacing:-.02em;margin:2px 6px 2px}
+.brand small{display:block;font:500 13px "Red Hat Text";color:var(--navy-muted);letter-spacing:0;margin-top:2px}
+.filter{width:100%;margin:16px 0 8px;padding:9px 12px;border-radius:7px;border:1px solid #2c3f73;background:#0f2a63;color:#fff;font:16px "Red Hat Text"}
+.filter::placeholder{color:#9fb0d8}
+.filter:focus{outline:2px solid #ff5a92;outline-offset:1px}
+.hits{font-size:13px;color:var(--navy-muted);margin:0 6px 8px;min-height:18px}
+.tree details{margin:2px 0}
+.tree summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;font-weight:600;font-size:15px}
+.tree summary::-webkit-details-marker{display:none}
+.tree summary::before{content:"";width:7px;height:7px;border-right:2px solid #9fb0d8;border-bottom:2px solid #9fb0d8;transform:rotate(-45deg);transition:transform .15s;flex:none}
+.tree details[open]>summary::before{transform:rotate(45deg)}
+.tree summary:hover{background:#13306e}
+.tree summary a{color:inherit;text-decoration:none;flex:1}
+.tree ul{list-style:none;margin:0 0 6px;padding:0 0 0 23px;border-left:1px solid #253a6e;margin-left:11px}
+.tree li a{display:block;padding:4px 10px;border-radius:5px;color:#c9d4ef;text-decoration:none;font-size:14px;line-height:1.35}
+.tree li a:hover{background:#13306e;color:#fff}
+.tree a.on{background:#e0115f;color:#fff}
+.tree .gone{display:none}
+.tree mark{background:#ffd34d;color:#111;border-radius:2px}
+main{padding:36px max(5vw,20px,env(safe-area-inset-right,0px)) 80px max(4vw,20px);max-width:1180px}
+.hero{display:grid;gap:22px;padding-bottom:28px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.lede{font-size:18px;color:var(--muted);max-width:66ch;margin:10px 0 0}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font:700 22px "Red Hat Display";letter-spacing:-.01em;white-space:nowrap}
+.facts span{font-size:13px;color:var(--muted)}
+section{padding-top:44px}
+section>.kicker{font-size:14px;color:var(--accent);font-weight:600;margin-bottom:4px}
+.sub{color:var(--muted);font-size:17px;margin-bottom:18px}
+.scroll{overflow-x:auto;margin:0 0 16px;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--panel);font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td code{white-space:nowrap}
+td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.note{border-left:3px solid var(--accent);background:var(--accent-soft);padding:10px 14px;border-radius:0 8px 8px 0;margin:0 0 16px;max-width:76ch}
+.note.info{border-color:var(--blue);background:var(--blue-soft)}
+.formula{font:500 15px "Red Hat Mono",monospace;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0 0 14px;overflow-x:auto;white-space:nowrap}
+/* system map */
+.map{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,2.1fr) minmax(0,1.1fr);gap:14px;align-items:stretch}
+.zone{border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.zone h4{margin:0 0 2px;font-size:15px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.zone h4 span{font:500 12.5px "Red Hat Mono";opacity:.8}
+.z-browser{background:var(--blue-soft)}
+.z-jar{background:var(--navy);color:var(--navy-ink)}
+.z-local{background:var(--accent-soft)}
+.box{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13.5px;line-height:1.35}
+.box b{display:block;font-size:14px}
+.box i{font-style:normal;color:var(--muted);font-size:12.5px}
+.z-jar .box{background:#132b66;border-color:#2b4387;color:#eef2ff}
+.z-jar .box i{color:#aebee6}
+.jar-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.jar-grid .wide{grid-column:1/-1}
+.wire{font:500 12.5px "Red Hat Mono";color:var(--muted);text-align:center;margin-top:8px}
+/* routes of stations */
+.route{list-style:none;padding:0;margin:8px 0 18px;counter-reset:st;max-width:none}
+.route>li{position:relative;padding:0 0 16px 52px;margin:0;counter-increment:st}
+.route>li::before{content:counter(st);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;background:var(--navy);color:#fff;font:700 15px "Red Hat Display";display:grid;place-items:center}
+:root[data-theme=dark] .route>li::before{background:#24408f}
+.route>li::after{content:"";position:absolute;left:16px;top:36px;bottom:2px;width:2px;background:var(--line)}
+.route>li:last-child::after{display:none}
+.route>li.hot::before{background:var(--accent)}
+.route b.t{display:block;font:700 17px "Red Hat Display";letter-spacing:-.01em;padding-top:5px;margin-bottom:2px}
+.route p{margin:0 0 4px}
+.route .meta{font:13px "Red Hat Mono";color:var(--muted);overflow-wrap:anywhere}
+.lane{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 16px}
+.lane span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13.5px;white-space:nowrap}
+.lane span.k{background:var(--navy);color:#fff;border-color:var(--navy)}
+.lane span.a{background:var(--accent);color:#fff;border-color:var(--accent)}
+.lane em{font-style:normal;color:var(--muted)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:12px}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--bg)}
+.card h4{margin-top:0}
+.card p:last-child,.card ul:last-child{margin-bottom:0}
+.recipe{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.recipe h4{margin:0 0 6px;color:var(--accent)}
+.recipe p{margin:0 0 6px}
+.recipe ul{margin:0}
+.top-link{display:none}
+footer{margin-top:60px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+@media(max-width:1100px){.map{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.z-jar{grid-column:1/-1;order:-1}}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}.spine{position:sticky;top:0;height:auto;max-height:100vh;z-index:5;padding:12px max(16px,env(safe-area-inset-left,0px)) 12px max(16px,env(safe-area-inset-left,0px));padding-top:calc(12px + env(safe-area-inset-top,0px))}.spine .tree,.spine .hits,.spine .filter{display:none}.spine.open .tree,.spine.open .hits,.spine.open .filter{display:block}.spine.open{overflow-y:auto}.toggle{display:inline-flex!important}.brand{display:flex;justify-content:space-between;align-items:center;gap:10px}.brand small{display:none}main{padding-top:24px}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.map{grid-template-columns:minmax(0,1fr)}.jar-grid{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 6px}.route>li{padding-left:44px}h2{font-size:26px}}
+.toggle{display:none;align-items:center;gap:6px;background:#e0115f;color:#fff;border:0;border-radius:7px;padding:8px 12px;font:600 14px "Red Hat Text";cursor:pointer;min-height:40px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.tree summary::before{transition:none}}
+</style>
+</head>
+<body>
+
+<div class="layout">
+<nav class="spine" id="spine" aria-label="Documentation explorer">
+  <div class="brand">ResolveDesk<small>Technical documentation</small><button class="toggle" id="toggle" type="button" aria-expanded="false" aria-controls="tree">Contents</button></div>
+  <input class="filter" id="filter" type="search" placeholder="Filter topics and text" aria-label="Filter the documentation">
+  <div class="hits" id="hits" aria-live="polite"></div>
+  <div class="tree" id="tree"></div>
+</nav>
+
+<main id="doc">
+<header class="hero" id="overview">
+  <div>
+    <h1>ResolveDesk technical documentation</h1>
+    <p class="lede">An AI service desk that runs on one machine. An AI specialist triages each ticket, searches knowledge articles and past incidents with a multi-stage RAG pipeline, plans a fix, scores its own confidence, and acts only where a policy gate allows. Employees can also call it and talk. This page covers the stack, the architecture, every pipeline step by step, and the settings that tune them.</p>
+  </div>
+  <div class="facts" aria-label="At a glance">
+    <div><b>1 jar</b><span>Spring Boot backend + Angular UI</span></div>
+    <div><b>4 local models</b><span>LLM, embeddings, reranker, speech</span></div>
+    <div><b>0 databases</b><span>Lucene indexes + JSON files</span></div>
+    <div><b>127.0.0.1</b><span>listens on loopback only</span></div>
+    <div><b>187 tests</b><span><code>mvn test</code>, plus a golden-set eval</span></div>
+  </div>
+  <div>
+    <h3 style="margin-top:6px">System map</h3>
+    <div class="map" role="img" aria-label="Browser talks to the ResolveDesk jar on port 8484, which calls Ollama on 11434 and the voice service on 8485">
+      <div class="zone z-browser">
+        <h4>Browser <span>Angular 22</span></h4>
+        <div class="box"><b>Employee portal</b><i>tickets, inbox, Call IT, My account</i></div>
+        <div class="box"><b>Staff console</b><i>queue, ticket page, trace, directory, playbooks</i></div>
+        <div class="box"><b>Admin</b><i>settings, voice assistant, privacy, eval, library</i></div>
+        <div class="box"><b>Mic &amp; speaker</b><i>Web Audio: voice detection, playback</i></div>
+      </div>
+      <div class="zone z-jar">
+        <h4>ResolveDesk jar <span>:8484 · Java 17+ · Spring Boot 4</span></h4>
+        <div class="jar-grid">
+          <div class="box wide"><b>Web layer</b><i>REST controllers · AuthFilter (roles) · LocalOnlyFilter (Host/Origin) · static UI</i></div>
+          <div class="box"><b>AI specialist</b><i>ResolverAgent → Triage, Routing, Explorer, Critic, Policy</i></div>
+          <div class="box"><b>Experience</b><i>lessons, playbooks, recognition, spot checks</i></div>
+          <div class="box"><b>Incident &amp; KB search</b><i>rewrite, hybrid, RRF, rerank, recency, compress</i></div>
+          <div class="box"><b>Document RAG</b><i>ingest (Tika), chunk, hybrid search, answer</i></div>
+          <div class="box"><b>Call IT</b><i>CallService state machine, PINs, interactions</i></div>
+          <div class="box"><b>Privacy &amp; access</b><i>PII redactor, restricted-case filter</i></div>
+          <div class="box wide"><b>Storage</b><i>Lucene: documents · incidents · knowledge — JSON: settings, directory, calls, traces, playbooks (~/.resolvedesk)</i></div>
+          <div class="box wide"><b>In-process reranker</b><i>ONNX Runtime + DJL tokenizer · ms-marco-MiniLM-L-6-v2 (quantized)</i></div>
+        </div>
+      </div>
+      <div class="zone z-local">
+        <h4>Local services</h4>
+        <div class="box"><b>Ollama</b><i>:11434 · llama3.2:3b-instruct-fp16 · nomic-embed-text</i></div>
+        <div class="box"><b>Voice service</b><i>:8485 · Python · faster-whisper small.en (STT) · Kokoro / Piper (TTS)</i></div>
+        <div class="box"><b>ffmpeg</b><i>decodes browser audio to 16 kHz mono</i></div>
+        <div class="box"><b>Hugging Face</b><i>one-time reranker download; the only internet use</i></div>
+      </div>
+    </div>
+    <p class="wire">browser ⇄ HTTPS-less loopback :8484 &nbsp;·&nbsp; jar → Ollama :11434 (HTTP/JSON, streamed) &nbsp;·&nbsp; jar → voice :8485 (audio in, WAV out)</p>
+  </div>
+</header>
+
+<!-- ============================ STACK ============================ -->
+<section id="stack">
+  <div class="kicker">Section 1</div>
+  <h2>Technology stack</h2>
+  <p class="sub">Everything is open source and runs locally. No cloud APIs are called at run time.</p>
+
+  <h3 id="stack-backend">Backend</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Part</th><th>Technology</th><th>Version</th><th>Why it's used</th></tr></thead>
+    <tbody>
+      <tr><td>Runtime</td><td>Java</td><td>17+</td><td>Lucene 9 runs on 17; Lucene 10 would need 21.</td></tr>
+      <tr><td>Server</td><td>Spring Boot (webmvc, validation)</td><td>4.1.2</td><td>REST API, settings validation, static UI hosting.</td></tr>
+      <tr><td>JSON</td><td>Jackson 3 (<code>tools.jackson</code>)</td><td>3.x</td><td>API payloads and every JSON store.</td></tr>
+      <tr><td>Search engine</td><td>Apache Lucene (core, analysis, queryparser, highlighter)</td><td>9.12.3</td><td>BM25 keyword search, HNSW vector search and filters in one index.</td></tr>
+      <tr><td>Parsing</td><td>Apache Tika (PDF, Office, HTML, text, misc office, zip)</td><td>3.3.3</td><td>Extracts text and structure from library documents.</td></tr>
+      <tr><td>Reranking</td><td>ONNX Runtime + DJL HuggingFace tokenizers</td><td>1.31.1</td><td>Runs the cross-encoder in-process (Ollama has no rerank API). DJL telemetry is disabled in code.</td></tr>
+      <tr><td>Build</td><td>Maven + frontend-maven-plugin</td><td>–</td><td>One <code>mvn package</code> builds the UI with its own Node and bundles it into the jar.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="stack-ai">AI models</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Role</th><th>Model</th><th>Runs in</th><th>Used by</th></tr></thead>
+    <tbody>
+      <tr><td>Generation &amp; reasoning</td><td><code>llama3.2:3b-instruct-fp16</code></td><td>Ollama</td><td>Answers, query rewriting, triage, explorer plans, critic, research queries, playbook distillation, KB drafts, call understanding, interaction summaries. Each can be pointed at another model.</td></tr>
+      <tr><td>Embeddings</td><td><code>nomic-embed-text</code></td><td>Ollama</td><td>Document chunks, tickets, articles, lesson problems. Prefixes <code>search_document:</code> / <code>search_query:</code>.</td></tr>
+      <tr><td>Reranker</td><td><code>Xenova/ms-marco-MiniLM-L-6-v2</code> (quantized ONNX)</td><td>In the jar</td><td>Scores query–passage pairs 0–1 for documents, incidents and articles.</td></tr>
+      <tr><td>Speech to text</td><td>faster-whisper <code>small.en</code></td><td>Voice service (Apple GPU, MPS)</td><td>Call IT, about 0.4 s per utterance.</td></tr>
+      <tr><td>Text to speech</td><td>Kokoro v1.0 (default <code>af_heart</code>) · Piper <code>en_US-lessac-medium</code></td><td>Voice service</td><td>Kokoro: natural US/UK voices, about 0.5 s a sentence. Piper: faster, more synthetic.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="stack-frontend">Frontend</h3>
+  <p>Angular 22 with standalone components, signals and hash routing; <code>marked</code> 16 renders Markdown answers. Light, dark and system themes. Microphone capture and voice detection use the Web Audio API directly (no library). The UI is served from the jar with no-cache for <code>index.html</code> and immutable caching for hashed bundles.</p>
+
+  <h3 id="stack-voice">Voice service</h3>
+  <p>A single Python file (<code>voice/voice_service.py</code>) on <code>127.0.0.1:8485</code> using <code>faster-whisper 1.2.1</code>, <code>piper-tts 1.8.0</code>, <code>kokoro-onnx 0.6.1</code> and ffmpeg. The browser never talks to it directly: audio goes through the jar, which enforces sign-in and call ownership. Audio is processed in memory and never written to disk.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Endpoint</th><th>In</th><th>Out</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST /stt</code></td><td>recorded audio (webm, ogg, wav)</td><td><code>{"text", "millis", confidence, no-speech probability}</code></td></tr>
+      <tr><td><code>POST /tts</code></td><td><code>{"text", "voice", "speed"}</code></td><td><code>audio/wav</code></td></tr>
+      <tr><td><code>GET /voices</code></td><td>–</td><td>installed voices with accent and gender</td></tr>
+      <tr><td><code>GET /health</code></td><td>–</td><td><code>{"ok": true, …}</code></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================ ARCHITECTURE ============================ -->
+<section id="architecture">
+  <div class="kicker">Section 2</div>
+  <h2>Architecture</h2>
+  <p class="sub">A modular monolith: one Spring Boot process with packages by capability, three Lucene indexes and a folder of JSON files.</p>
+
+  <h3 id="arch-packages">Backend packages</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Package</th><th>Responsibility</th><th>Key classes</th></tr></thead>
+    <tbody>
+      <tr><td><code>agent</code></td><td>The AI specialist: one run per pickup, from triage to outcome</td><td>ResolverAgent, Explorer, Critic, Policy, Routing, Remediation, Tracer, AgentRunStore</td></tr>
+      <tr><td><code>experience</code></td><td>Learning from resolved tickets: lessons, playbooks, trust levels</td><td>ExperienceService, Distiller, Recognition, Playbook, Lesson</td></tr>
+      <tr><td><code>incident</code></td><td>Tickets, journal, knowledge base, changes, and their search</td><td>TicketService, IncidentIndex, KnowledgeIndex, IncidentSearchService, QueryRewriter, ContextCompressor, Recency, ResolutionService, TriageService, ChangeService, AccessPolicy</td></tr>
+      <tr><td><code>search</code> · <code>rag</code> · <code>rerank</code></td><td>Document library search and cited answers</td><td>SearchService, Fusion, Mmr, KeywordQueries, RagService, PromptBuilder, CrossEncoderReranker</td></tr>
+      <tr><td><code>ingest</code> · <code>parse</code> · <code>chunk</code> · <code>index</code></td><td>Scanning folders into the document index</td><td>IngestService, DocumentParser, Chunker, LuceneIndex, AnalyzerFactory</td></tr>
+      <tr><td><code>call</code></td><td>Call IT: conversation, verification, voice client</td><td>CallService, CallSession, PinStore, VoiceClient</td></tr>
+      <tr><td><code>org</code> · <code>auth</code></td><td>Directory, roles, sessions, avatars</td><td>Directory, Person, AvatarStore, Sessions, AuthFilter</td></tr>
+      <tr><td><code>privacy</code></td><td>Rule-based PII detection and masking</td><td>PiiRedactor</td></tr>
+      <tr><td><code>eval</code></td><td>Golden-set evaluation in a sandbox</td><td>EvaluationService, GoldenSet, Metrics, Sandbox</td></tr>
+      <tr><td><code>config</code> · <code>ollama</code> · <code>web</code></td><td>Settings, the Ollama client, REST controllers and filters</td><td>AppSettings, SettingsService, OllamaClient, *Controller, LocalOnlyFilter, StaticCacheFilter</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="arch-request">How a ticket flows through the system</h3>
+  <div class="lane" aria-label="Ticket flow">
+    <span class="k">Employee files ticket</span><em>→</em><span>TicketService saves + indexes</span><em>→</em><span>Access rules restrict if sensitive</span><em>→</em><span class="a">ResolverAgent picks it up</span><em>→</em><span>Search (as the requester)</span><em>→</em><span>Plan · critique · policy</span><em>→</em><span>Resolve, ask, or hand off</span><em>→</em><span>Lesson recorded on resolution</span>
+  </div>
+
+  <h3 id="arch-storage">Storage and the data folder</h3>
+  <p>There is no database. Each file's chunks and its file record are written in one atomic Lucene update, so a crash can't leave a file half-indexed. Everything lives under <code>~/.resolvedesk</code> (or <code>RESOLVEDESK_DATA_DIR</code>).</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Path</th><th>Contents</th></tr></thead>
+    <tbody>
+      <tr><td><code>index/</code></td><td>Document library: chunks (BM25 text + HNSW vectors) and file records</td></tr>
+      <tr><td><code>incidents/</code></td><td>Ticket index: every ticket, with access fields for restricted cases</td></tr>
+      <tr><td><code>knowledge/</code></td><td>Knowledge article index</td></tr>
+      <tr><td><code>journal/</code> · <code>attachments/</code></td><td>Comments and work notes; ticket attachments under random ids</td></tr>
+      <tr><td><code>agent/</code> · <code>agent-trace/</code></td><td>AI specialist runs; full execution traces (downloadable as JSON)</td></tr>
+      <tr><td><code>experience.json</code></td><td>Lessons and playbooks</td></tr>
+      <tr><td><code>calls/</code> · <code>phone-pins.json</code></td><td>Interaction records and transcripts; PBKDF2 PIN hashes</td></tr>
+      <tr><td><code>org/directory.json</code> · <code>avatars/</code></td><td>Editable directory (seeded from <code>org/company.json</code>); profile photos</td></tr>
+      <tr><td><code>settings.json</code> · <code>changes.json</code></td><td>All settings; change events</td></tr>
+      <tr><td><code>models/</code> · <code>eval/</code> · <code>logs/</code></td><td>Reranker model; evaluation reports; logs</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="arch-security">Security boundaries</h3>
+  <ul>
+    <li><b>Network:</b> the server binds to 127.0.0.1. <code>LocalOnlyFilter</code> rejects foreign <code>Host</code> or <code>Origin</code> headers, which blocks DNS rebinding and cross-site requests.</li>
+    <li><b>Roles:</b> <code>AuthFilter</code> enforces Employee, Agent (staff) and Admin per route. Effective roles combine a directly assigned role with roles granted by group membership.</li>
+    <li><b>Sessions:</b> demo sign-in (shared password), in-memory sessions, HttpOnly SameSite=Strict cookie, one-minute lockout after 5 failures. Not production authentication.</li>
+    <li><b>Data:</b> restricted tickets are filtered inside the Lucene query; PII is masked before text leaves search; indexed HTML is served sandboxed.</li>
+  </ul>
+</section>
+
+<!-- ============================ FUNCTIONALITY ============================ -->
+<section id="functionality">
+  <div class="kicker">Section 3</div>
+  <h2>Functionality</h2>
+  <p class="sub">What each part of the product does, from the employee's portal to the admin pages.</p>
+
+  <div class="two">
+    <div class="card" id="fn-tickets"><h4>Tickets and journal</h4><p>IT, HR and customer-service tickets with category, sub-category and P1–P4 priority. <b>Comments</b> are visible to the requester; <b>work notes</b> to staff only. Requesters can reopen, close with a reason, attach files (10 MB each, 25 per ticket) and ask for status, which gets an automatic reply. Email lands in a simulated inbox.</p></div>
+    <div class="card" id="fn-kb"><h4>Knowledge base</h4><p>Articles move Draft → In review → Published → Retired. Search uses an article only while it is published, active and before its valid-to date. When no article covers an issue, the ticket offers <b>Draft knowledge article</b>; drafts are written by the model and need a person to publish.</p></div>
+    <div class="card" id="fn-changes"><h4>Change events</h4><p>"AnyConnect retired, GlobalProtect replaces it, 2026-03-01." Scoped by product, location and terms. Incidents resolved before a change that applies to them keep 10% of their score and are labelled OUTDATED; articles updated before it are listed for review.</p></div>
+    <div class="card" id="fn-directory"><h4>Directory and roles</h4><p>Groups and users with record pages. Admins create, edit, deactivate and delete users and groups, and manage membership with a server-side people search. Membership in an agent-granting group makes someone an Agent. At least one active admin always remains.</p></div>
+    <div class="card" id="fn-privacy"><h4>PII masking</h4><p>Rule-based detectors (emails, phones, ID numbers, employee IDs, cards, bank accounts, salaries, names) mask personal data in everything search returns, in KB drafts and in the AI's replies. Admins add regex rules and an allow-list. Ranking still uses the original text.</p></div>
+    <div class="card" id="fn-restricted"><h4>Restricted cases</h4><p>Medical, conduct and pay-dispute HR tickets are restricted when filed: only the requester, assignee and named groups can see them, everywhere, including every search. The filter is part of the Lucene query, so a hidden case is never retrieved, reranked or sent to a model.</p></div>
+    <div class="card" id="fn-playbooks"><h4>Playbooks</h4><p>Every resolved ticket becomes a lesson with a verdict. Similar lessons are consolidated into playbooks that earn trust: Learning → Assisted → Reflex. Staff can edit a playbook's steps and actions. Details in <a href="#ai-recognition">Recognition and playbooks</a>.</p></div>
+    <div class="card" id="fn-eval"><h4>Evaluation harness</h4><p>27 golden tickets run in a sandbox measure retrieval (hit@1, recall@5, MRR, nDCG, currentFirst, stale@5), context, answers (with an LLM judge), access leaks and privacy leaks. Ablations switch one stage at a time. Run from <b>Evaluation</b> or <code>mvn test -Peval</code>.</p></div>
+  </div>
+  <div class="two">
+    <div class="card" id="fn-library"><h4>Document library</h4><p>Admins point the app at folders; a scan indexes text, Markdown, PDF, Word, HTML, RTF, ODT and PowerPoint. <b>Search</b> returns ranked passages with BM25 rank, vector rank and rerank score; <b>Ask</b> streams a cited answer.</p></div>
+    <div class="card" id="fn-dashboard"><h4>Dashboard and interactions</h4><p>New, in-progress and resolved counts, opened vs resolved per day, open tickets by category and priority, AI outcomes and critic scores. <b>Interactions</b> lists every call (IMS numbers) with its transcript and related incidents.</p></div>
+  </div>
+</section>
+
+<!-- ============================ RAG ============================ -->
+<section id="rag">
+  <div class="kicker">Section 4</div>
+  <h2>How RAG search works</h2>
+  <p class="sub">There are two retrieval pipelines. The <b>document pipeline</b> answers questions over your files. The <b>ticket pipeline</b> finds knowledge articles and past incidents for a ticket, and is what the AI specialist uses.</p>
+
+  <h3 id="rag-ingest">Document ingestion, step by step</h3>
+  <ol class="route">
+    <li><b class="t">Scan the sources</b><p>Walk each configured folder, skipping hidden files, symlinks, excluded globs (<code>**/node_modules/**</code>, <code>**/target/**</code>) and files over the size limit. A file is unchanged if its size and modification time match its stored record; only new and changed files are processed. Files that vanished are removed, unless their whole folder is temporarily unavailable (an unplugged drive).</p><div class="meta">ingest.fileWorkers 4 · maxFileSizeMb 512 · includeExtensions · excludeGlobs</div></li>
+    <li><b class="t">Parse with Apache Tika</b><p>Extract text and structure (title, headings) with a per-file timeout. Scanned PDFs without a text layer show as "No text" and need OCR first. A malformed document fails only itself.</p><div class="meta">parseTimeoutSeconds 180 · maxCharsPerFile 20,000,000</div></li>
+    <li><b class="t">Chunk</b><p>Recursive splitting into overlapping slices that prefer to end on a paragraph boundary. Chunks are exact substrings, so their offsets map back to the source for highlighting and neighbour merging.</p><div class="meta">chunkStrategy RECURSIVE · chunkSize 1000 chars · chunkOverlap 150 · minChunkSize 80</div></li>
+    <li><b class="t">Embed with Ollama</b><p>Each chunk is embedded with <code>nomic-embed-text</code>, prefixed with <code>search_document: </code> and, optionally, the document title. Batches run in parallel; a failing batch is split in half so one bad chunk only fails its own file. Several files failing in a row points at Ollama, so the scan stops instead of marking the corpus failed.</p><div class="meta">embedBatchSize 32 · embedConcurrency 4 · embedNumCtx 2048 · embedTitle on</div></li>
+    <li class="hot"><b class="t">Write atomically to Lucene</b><p>A file's chunks (analysed text for BM25, vector for HNSW) and its file record are written in one update. Commits happen every 60 seconds and on stop, so progress survives a restart.</p><div class="meta">hnswM 16 · hnswEfConstruction 100 · quantization NONE · commitIntervalSeconds 60</div></li>
+  </ol>
+  <div class="note info">Index settings (embedding model, prefixes, chunking, language analysis, HNSW, quantization) are baked into the index. Changing one blocks scanning until you reindex or revert, and search keeps embedding queries with the model the index was built with, so old and new vector spaces are never mixed.</div>
+
+  <h3 id="rag-library">Document search and answers, step by step</h3>
+  <ol class="route">
+    <li><b class="t">Build the keyword query</b><p>Simple syntax by default (or full Lucene syntax), OR operator, field boosts on title and filename, an exact-phrase boost with slop, optional typo tolerance. Text is analysed the same way as at index time (English stemming and stopwords by default).</p><div class="meta">fullText: syntax SIMPLE · defaultOperator OR · titleBoost 2 · filenameBoost 1.5 · phraseBoost 2 · phraseSlop 2 · fuzzyMaxEdits 0</div></li>
+    <li><b class="t">BM25 keyword retrieval</b><p>Top keyword hits with filters for file type and path prefix.</p><div class="meta">keywordTopK 50 · bm25K1 1.2 · bm25B 0.75</div></li>
+    <li><b class="t">Vector retrieval (HNSW)</b><p>The question is embedded with the <code>search_query: </code> prefix. Lucene's k doubles as HNSW search breadth, so it asks for 200 candidates and keeps the best 50. If Ollama is down, hybrid mode falls back to keyword results with a warning.</p><div class="meta">vectorTopK 50 · vectorNumCandidates 200 · minVectorScore 0</div></li>
+    <li><b class="t">Fusion</b><p>Reciprocal rank fusion merges both lists; a chunk found by both rises. Weighted fusion of max-normalised scores is the alternative.</p><div class="formula">RRF score(d) = Σ<sub>lists</sub> weight / (k + rank(d)) &nbsp;&nbsp;with k = 60, rank from 1</div><div class="meta">fusion RRF · rrfK 60 · keywordWeight 1 · vectorWeight 1</div></li>
+    <li><b class="t">Deduplicate and rerank</b><p>Identical chunks (same hash) collapse. The top 40 are scored by the cross-encoder, which reads the question and passage together and returns 0–1. Without the model, results keep their fused order and a warning says so.</p><div class="meta">dedupeChunks on · rerank.candidates 40 · maxTokens 512 · batchSize 8 · threads 6 · minScore 0</div></li>
+    <li><b class="t">Per-file limit and diversity</b><p>At most 4 chunks per file. Optional MMR trades a little relevance for variety among passages.</p><div class="meta">maxPerFile 4 · mmrEnabled off · mmrLambda 0.7 · topK 10</div></li>
+    <li><b class="t">Build the prompt</b><p>The best passages go into a numbered context block; numbers match the ranks shown in the UI, so citations line up. The best hit always goes in; neighbouring chunks can be merged using their offsets; a character budget caps the context. Placeholders are substituted in one pass, so document text containing <code>{question}</code> can't alter the prompt.</p><div class="meta">contextChunks 6 · contextMinRerankScore 0.001 · contextNeighbors 0 · maxContextChars 16000</div></li>
+    <li class="hot"><b class="t">Generate a streamed, cited answer</b><p>Ollama streams tokens back as server-sent events: <code>sources</code>, then <code>token</code>s, then <code>done</code>. If the prompt exceeds the model's context window, Ollama would silently drop text, so the app makes that visible.</p><div class="meta">model llama3.2:3b-instruct-fp16 · temperature 0.2 · topP 0.9 · numCtx 8192 · numPredict 1024</div></li>
+  </ol>
+
+  <h3 id="rag-tickets">Ticket search: articles and past incidents, step by step</h3>
+  <p>This is the pipeline behind ticket suggestions, the similar-incident list and the AI specialist. Every search runs <b>as someone</b> (the requester when the AI works their ticket), so restricted cases they couldn't open are never retrieved.</p>
+  <ol class="route">
+    <li><b class="t">Query rewriting and expansion (one LLM call)</b><p>The model writes up to 3 alternative queries (the symptom, the terms an agent would use, plain words) and up to 8 related terms, such as "pay stub" and "pay statement" for "payslip". The ticket text is always searched too, so a failed call only costs recall. Skipped on the Assisted playbook path and in research loops, which reuse the first rewrite.</p><div class="meta">incidents.rewriteEnabled · rewriteCount 3 · expansionEnabled · maxExpansionTerms 8 · rewriteModel (blank = answer model)</div></li>
+    <li><b class="t">Metadata and access filtering</b><p>Only resolved incidents with resolution notes, by default only in the same category, optionally within a maximum age. Articles must be published, active and unexpired. Restricted tickets carry access fields and the viewer's filter is part of the Lucene query.</p><div class="meta">sameCategoryOnly on · maxAgeDays 0 (off) · access.enabled on</div></li>
+    <li><b class="t">Multi-query hybrid retrieval</b><p>Every query runs as BM25 over weighted fields, with expansion terms added as low-weight phrases, and as a vector search. Incidents and articles each get their own retrieval.</p><div class="meta">incidents: keywordTopK 30 · vectorTopK 30 · shortDescription ×2 · description ×1 · resolution ×0.5 · expansionBoost 0.3<br>knowledge: keywordTopK 20 · vectorTopK 20 · title ×2 · symptoms ×1.5 · keywords ×1.5 · steps ×0.5</div></li>
+    <li><b class="t">Reciprocal rank fusion</b><p>All lists (every query × keyword and vector) merge with RRF. A record found by several queries and both retrievers rises to the top.</p><div class="meta">rrfK 60</div></li>
+    <li><b class="t">Cross-encoder reranking</b><p>One reranker pass scores the ticket against each candidate's problem and resolution (or article), 0 to 1. This score is the calibrated "relevance" used everywhere after.</p><div class="meta">incidents.rerankCandidates 30 · knowledge.rerankCandidates 20 · minRelevance 0.01</div></li>
+    <li class="hot"><b class="t">Metadata match, recency and change awareness</b><p>Product, location and assignment group scale relevance in BOOST mode (a mismatch keeps 70%, an unknown counts as half a match) or filter in FILTER mode. Recency decays with a half-life. An incident resolved before a change event that applies to it keeps 10% of its score. Every factor multiplies relevance, so a new but unrelated ticket can never outrank a real match.</p><div class="formula">score = relevance × metadata × ((1 − w) + w × 0.5<sup>age / half-life</sup>) × (outdated by change ? 1 − changeWeight : 1)</div><div class="meta">metadataMode BOOST · metadataWeight 0.3 · incidents: half-life 180 d, weight 0.5 · articles: half-life 365 d, weight 0.2 · changeWeight 0.9</div></li>
+    <li><b class="t">PII redaction</b><p>Text leaving search is masked (<code>Called [PERSON] on [PHONE]</code>); ranking used the original. The trace shows a "PII redaction" stage with counts.</p><div class="meta">privacy.enabled · detectors · allowList · customRules</div></li>
+    <li><b class="t">Coverage and article priority</b><p>If the best article's relevance reaches 0.5, the issue counts as documented. With <b>Articles first</b> the prompt gets the article plus at most one supporting incident; <b>Articles only</b> sends just the article; <b>Balanced</b> sends incidents as usual. Below the threshold the ticket offers to draft an article.</p><div class="meta">coveredMinRelevance 0.5 · priority ARTICLES_FIRST · supportingIncidents 1 · contextArticles 2</div></li>
+    <li><b class="t">Context compression</b><p>Each incident sends only its problem and resolution. Incidents older than a year are labelled MAY BE OUTDATED; when a current source is clearly relevant, outdated ones are dropped as superseded; near-duplicate fixes merge into one entry; work-log chatter is removed and long notes are cut to their relevant sentences, always keeping numbered steps.</p><div class="meta">contextIncidents 4 · contextMinRelevance 0.05 · outdatedAfterDays 365 · maxContextChars 12000</div></li>
+    <li class="hot"><b class="t">Generation with citations</b><p>The model writes cited steps; articles are the approved procedure and incidents supporting detail. Any cited number that wasn't retrieved is flagged. <b>Show context sent to the model</b> displays the exact prompt.</p><div class="meta">generation.model · systemPrompt · userTemplate</div></li>
+  </ol>
+  <div class="note">Answer quality depends mostly on the answer model. With a 3B model the context is right but answers vary; a 7–8B model under Settings › Answer generation follows the context much more closely. Retrieval quality depends mostly on the reranker: install it under Settings › Reranking.</div>
+</section>
+
+<!-- ============================ AI SPECIALIST ============================ -->
+<section id="ai">
+  <div class="kicker">Section 5</div>
+  <h2>How the AI specialist works</h2>
+  <p class="sub">A team of agents run in a fixed order by the <b>resolver</b> (<code>ResolverAgent</code>). The model proposes; deterministic code decides what actually runs.</p>
+
+  <h3 id="ai-run">One run, from pickup to outcome</h3>
+  <ol class="route">
+    <li><b class="t">Pick up</b><p>New tickets go to the AI specialist first (it is a member of every routed group). A run is also triggered by a requester's reply, a reopen, or a phone call. One run per ticket at a time.</p><div class="meta">agent.enabled · autoPickup</div></li>
+    <li><b class="t">Triage</b><p>Similar past incidents vote on category and sub-category; the model classifies against a fixed taxonomy and rates impact and urgency. A fixed impact × urgency matrix gives P1–P4; "I can't work" is never low urgency.</p><div class="meta">triageEnabled</div></li>
+    <li><b class="t">Route</b><p>The ticket goes to the group that owns that kind of problem (for example Identity &amp; Access for accounts, Payroll for payslips), assigned to the AI in that group. A restricted case only goes to a group allowed to see it.</p><div class="meta">Routing.TARGETS: 10 routed groups</div></li>
+    <li><b class="t">Recognise</b><p>The ticket's stored embedding is matched against its category's playbooks, at no model cost. Gut checks decide the path: Reflex, Assisted, or full pipeline. See <a href="#ai-recognition">Recognition</a>.</p></li>
+    <li><b class="t">Explore</b><p>Runs the <a href="#rag-tickets">ticket RAG search</a> as the requester, then writes a plan of typed steps: <b>actions</b> the desk can run, <b>requester</b> steps and <b>staff</b> steps, each citing its sources.</p><div class="meta">planMaxTokens 900</div></li>
+    <li><b class="t">Critique</b><p>Scores the plan 1–5. Retrieval evidence sets a cap and the model can only lower it. See <a href="#ai-critic">Critic</a>.</p></li>
+    <li><b class="t">Research loops</b><p>While the best score is below the automatic level, the critic names gaps and queries; the explorer searches again with them, re-plans and is re-scored. Stops early when nothing new is left to search; keeps the best attempt. A too-vague ticket skips research and gets a clarifying question.</p><div class="meta">researchLoops 3 (0–5)</div></li>
+    <li class="hot"><b class="t">Policy gate and remediation</b><p>Every action is checked separately from the critic, run if it passes, then verified by a separate read. Otherwise it waits for a person to approve or reject. See <a href="#ai-policy">Policy gate</a>.</p></li>
+    <li><b class="t">Outcome</b><p>Verified actions → resolved, with a comment and email. Confident requester steps → sent, and the requester confirms whether they worked. Vague → one clarifying question. Otherwise → hand-off to the least busy person in the group with a staff-only note: interpretation, triage, critic score and reasons, actions tried, unverified plan and sources.</p><div class="meta">autoMinScore 4 · approvalMinScore 3 · maxQuestions 1</div></li>
+  </ol>
+
+  <h3 id="ai-recognition">Recognition and playbooks</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Level</th><th>Earned by</th><th>What the run does</th><th class="num">Model calls</th></tr></thead>
+    <tbody>
+      <tr><td><b>Learning</b></td><td>fewer than 3 successful fixes</td><td>Full pipeline. Recognition is recorded only.</td><td class="num">4–10</td></tr>
+      <tr><td><b>Assisted</b></td><td>3+ fixes at ≥ 80% success</td><td>Search without query rewriting, plus the playbook's title as a query; the explorer gets the playbook's steps as a strong hint; research loops are skipped. If the critic still scores below the automatic level, the playbook didn't fit and the run researches as usual.</td><td class="num">≈3</td></tr>
+      <tr><td><b>Reflex</b></td><td>10+ fixes at ≥ 90%, ≤ 10% reopened (optionally a person's approval)</td><td>Skips search, planning and critic: the playbook's actions and steps become the plan. Actions come only from the AI's own verified fixes; the policy gate still decides each one.</td><td class="num">triage only</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li><b>Lessons:</b> every resolved, non-restricted ticket becomes a PII-masked lesson. Confirmed when the requester says it worked, held when not reopened within 7 days, failed when reopened or the steps didn't help.</li>
+    <li><b>Consolidation:</b> lessons whose problem embeddings have cosine similarity ≥ 0.75 form a group; one model call writes the title and steps. Runs after every 5 new lessons.</li>
+    <li><b>Gut checks:</b> familiar enough, a clear winner over the runner-up (margin 0.03), no words pointing to a neighbouring playbook, no earlier failure for this requester.</li>
+    <li><b>Spot checks:</b> 10% of Reflex runs also run the full pipeline without touching the ticket and compare actions, sources and step wording. A disagreement adds a work note, tags the playbook <b>Needs review</b> and holds it at Assisted.</li>
+    <li><b>Unlearning:</b> two failures in a row or 90 days unused cost a level; lessons from before an applicable change event stop counting.</li>
+  </ul>
+
+  <h3 id="ai-critic">The critic</h3>
+  <p>The critic combines hard evidence with the model's judgment. Evidence sets a ceiling; the model may lower the score but never raise it above the cap. Without the reranker, coverage is only keyword overlap, so the cap is 4.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Signal</th><th>Looks at</th></tr></thead>
+    <tbody>
+      <tr><td>Sources</td><td>Was any article or incident relevant at all? None caps the score at 1.</td></tr>
+      <tr><td>Knowledge article</td><td>Does a published article cover the issue (relevance ≥ coverage threshold)?</td></tr>
+      <tr><td>Match strength</td><td>Reranker relevance of the closest incident; weak matches cap the score.</td></tr>
+      <tr><td>Agreement</td><td>Do several incidents describe the same fix?</td></tr>
+      <tr><td>Recency</td><td>Were outdated fixes superseded by current ones?</td></tr>
+      <tr><td>Citations</td><td>Does the plan cite sources that weren't retrieved, or leave steps uncited?</td></tr>
+      <tr><td>Ticket detail</td><td>Does the ticket say enough to act on, or is it vague?</td></tr>
+      <tr><td>Planner</td><td>Was the model available, or is the plan a copy of the best source?</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="ai-policy">The policy gate and actions</h3>
+  <p>The demo actions are <b>Unlock network account</b> and <b>Send password reset link</b>, against a simulated directory. Each action is decided independently of the plan's wording:</p>
+  <ol>
+    <li>The action's mode in Settings allows it (<code>AUTO</code>, <code>APPROVAL</code> or <code>OFF</code>).</li>
+    <li>The requester is signed in, and the action targets only <b>their own</b> account: actions take no parameters, so ticket text can't redirect them.</li>
+    <li>The account is enabled and in the right state (actually locked, for an unlock).</li>
+    <li>Reset links are rate-limited (3 per day by default) and expire (60 minutes).</li>
+    <li>The ticket asks for it and doesn't name another employee.</li>
+    <li>The critic score reaches <code>autoMinScore</code>.</li>
+  </ol>
+  <p>Passing actions run and are verified with a separate read. On calls, account actions can be switched off on the Voice assistant page; skipped actions then wait for a person.</p>
+
+  <h3 id="ai-trace">Execution trace</h3>
+  <p>Staff see an <b>Execution trace</b> tab on every ticket the AI worked: every model call (system prompt, prompt, raw reply, model, timing), every RAG search (queries, expansions, each stage's counts and timings, every candidate's BM25 rank, vector rank, rerank score, relevance, recency and final score, why each was used or left out, and the exact context), and every decision, policy check, action and outcome. Each run's trace downloads as JSON. Employees can't see traces.</p>
+</section>
+
+<!-- ============================ VOICE ============================ -->
+<section id="voice">
+  <div class="kicker">Section 6</div>
+  <h2>How the voice assistant works</h2>
+  <p class="sub">Call IT lets employees talk to the AI specialist. Speech is handled locally; a fixed state machine owns the conversation, and the model only helps understand the problem.</p>
+
+  <h3 id="voice-path">The audio path of one turn</h3>
+  <div class="lane" aria-label="Audio path">
+    <span class="k">Mic</span><em>→</em><span>Voice detection (browser)</span><em>→</em><span>WAV upload to jar</span><em>→</em><span>Whisper STT (:8485)</span><em>→</em><span class="a">CallService state machine</span><em>→</em><span>Reply text</span><em>→</em><span>Kokoro TTS, sentence by sentence</span><em>→</em><span class="k">Speaker</span>
+  </div>
+  <ol class="route">
+    <li><b class="t">Detect speech in the browser</b><p>Web Audio computes the RMS of each frame and tracks the room's noise floor. Speech starts after 2 loud frames, keeping 0.4 s of pre-roll so the first syllable isn't lost; it ends after 0.8 s of quiet or 30 s total. Utterances with less than 0.35 s of speech are discarded.</p><div class="formula">threshold = max(0.012, 3 × noise floor) × (assistant speaking ? 3 : 1)</div><div class="meta">frontend/src/app/voice.ts</div></li>
+    <li><b class="t">Barge-in</b><p>Talking over the assistant stops its playback. While it speaks, the threshold triples so its own echo doesn't count; headphones help.</p></li>
+    <li><b class="t">Speech to text</b><p>The jar forwards the audio to the voice service. ffmpeg decodes it to 16 kHz mono; faster-whisper <code>small.en</code> transcribes with greedy decoding, its own voice-activity filter and an initial prompt of service-desk vocabulary (GlobalProtect, Okta, Workday…). It returns a confidence: the average log probability per token, weighted by segment length (about −0.2 when clear).</p><div class="meta">beam_size 1 · vad_filter · language en · phone.minConfidence −1.0</div></li>
+    <li class="hot"><b class="t">Understand and decide</b><p><code>CallService</code> handles the text according to the call's stage. Intents come from fixed phrase patterns checked in order; the model is asked only when none match. Below the confidence threshold, the assistant asks the caller to say it again instead of guessing.</p></li>
+    <li><b class="t">Speak the reply</b><p>Replies are split into sentences and synthesised one by one, so the first plays while the rest are made. Kokoro uses US or UK English depending on the voice; Piper is the fast fallback.</p><div class="meta">phone.voiceName af_heart · voiceSpeed 1.0 (0.7–1.4)</div></li>
+  </ol>
+
+  <h3 id="voice-states">The call state machine</h3>
+  <div class="lane" aria-label="Call stages">
+    <span class="k">IDENTIFY</span><em>→</em><span>PIN</span><em>→</em><span>PROBLEM</span><em>→</em><span>CONFIRM</span><em>→</em><span class="a">WORKING</span><em>→</em><span>STEP ⇄ STUCK</span><em>→</em><span>FIX_CHECK</span><em>→</em><span>ANYTHING_ELSE</span><em>→</em><span class="k">ENDED</span><em>·</em><span>ANSWER</span><em>·</em><span>TRANSFERRED</span>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>Stage</th><th>What happens</th></tr></thead>
+    <tbody>
+      <tr><td><code>IDENTIFY</code></td><td>Phone lines only: the caller says their employee ID. Portal callers are already verified by their sign-in.</td></tr>
+      <tr><td><code>PIN</code></td><td>The PIN is typed on the keypad, never spoken. Spoken digits after "PIN" are removed from the transcript.</td></tr>
+      <tr><td><code>PROBLEM</code></td><td>The caller describes the issue. The model reads it and may ask up to 2 clarifying questions, guided by the admin's instructions. Redirect topics and status questions are answered here.</td></tr>
+      <tr><td><code>CONFIRM</code></td><td>Read-back, only when the problem stayed unclear (or always / never, per setting).</td></tr>
+      <tr><td><code>WORKING</code></td><td>A ticket is filed in the caller's name and the AI specialist runs while they wait (up to 60 s).</td></tr>
+      <tr><td><code>STEP</code> / <code>STUCK</code></td><td>Walk-through: one step at a time. "done"/"next" moves on, "repeat" re-reads, "hold on" waits, "it's working" ends early, "I'm stuck" asks what they see, notes it and passes them to a person.</td></tr>
+      <tr><td><code>FIX_CHECK</code> · <code>ANSWER</code></td><td>Did it work? The answer is recorded on the ticket and drives the lesson's verdict. ANSWER takes the reply to the AI's clarifying question.</td></tr>
+      <tr><td><code>ANYTHING_ELSE</code> → <code>ENDED</code></td><td>"That's all", "all done, thanks", "I'm good" end the call.</td></tr>
+      <tr><td><code>TRANSFERRED</code></td><td>Asking for a person, sounding frustrated, failed verification or steps that didn't help.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="voice-safety">Verification and privacy</h3>
+  <ul>
+    <li>PINs are stored as PBKDF2 hashes; weak PINs (1234, 0000, digits of the employee ID) are refused.</li>
+    <li>3 wrong PINs in a row lock phone verification for 30 minutes and email the employee. 2 failures in one call, or 5 attempts per hour from one caller, transfer to a person. A wrong ID and a wrong PIN sound the same.</li>
+    <li>Everything about identity and accounts uses fixed wording; the model can't change verification, account rules or the AI disclosure.</li>
+    <li>Only transcripts are kept, never audio, and they're deleted after 90 days. Every account change made on a call is confirmed by email.</li>
+  </ul>
+
+  <h3 id="voice-records">Interaction records</h3>
+  <p>Every call gets an IMS number with caller, verification method, channel, duration, outcome, transcript and the incidents opened on the call as related records with their live state. <b>Summarize</b> writes a short summary with the model; incident states come from the tickets, not the model.</p>
+</section>
+
+<!-- ============================ TWEAKING ============================ -->
+<section id="tune">
+  <div class="kicker">Section 7</div>
+  <h2>How to tweak the system</h2>
+  <p class="sub">Every setting is on the Settings page with an explanation beside it, and is saved to <code>settings.json</code>. Run the evaluation before and after a change and compare the reports.</p>
+
+  <h3 id="tune-where">Where settings live and when they apply</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Section</th><th>What you control</th><th>Applies</th></tr></thead>
+    <tbody>
+      <tr><td>Retrieval</td><td>Mode (hybrid, vector, keyword), candidate counts, HNSW breadth, RRF or weighted fusion, dedup, per-file limit, MMR</td><td>Next query</td></tr>
+      <tr><td>Reranking</td><td>Model, candidates, threshold, tokens, batch, threads</td><td>Next query</td></tr>
+      <tr><td>Full-text search</td><td>Syntax, AND/OR, BM25 k1 and b, field boosts, phrase boost and slop, typo tolerance, snippets</td><td>Next query</td></tr>
+      <tr><td>Answer generation</td><td>Model, context size, neighbour chunks, sampling, system prompt and template</td><td>Next question</td></tr>
+      <tr><td>Embedding &amp; chunking · Text analysis · Vector index</td><td>Model, prefixes, chunk strategy/size/overlap, language, stemming, stopwords, HNSW M, quantization</td><td>Reindex</td></tr>
+      <tr><td>Ingestion</td><td>File types, exclusions, size limits, timeouts, parallelism, save interval</td><td>Next scan</td></tr>
+      <tr><td>Incident search · Knowledge base</td><td>Rewriting, expansion, field boosts, metadata mode, reranking, recency, change penalty, context limits, article priority, coverage threshold</td><td>Next ticket</td></tr>
+      <tr><td>AI specialist</td><td>On/off, auto pickup, score thresholds, research loops, questions, per-action mode, reset link limits, model</td><td>Next ticket</td></tr>
+      <tr><td>Playbooks</td><td>Use playbooks, similarity, trust thresholds, Reflex approval, spot-check share, hold days, fade days</td><td>Next ticket</td></tr>
+      <tr><td>Privacy (page)</td><td>Detectors, staff names, custom rules, allow-list, restricted-case rules</td><td>Immediately</td></tr>
+      <tr><td>Call IT · Voice assistant (page)</td><td>Voice, speed, confidence, PIN limits, transcript retention; name, instructions, script, tools, read-back, transfer phrases, redirects</td><td>Next call / next turn</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="tune-recipes">Recipes: symptom → what to change</h3>
+  <div class="recipe"><h4>Answers are generic or ignore the context</h4><p>The answer model is the bottleneck.</p><ul><li>Settings › Answer generation › Model: a 7–8B model (for example <code>qwen2.5:7b</code> or <code>llama3.1:8b</code>), after <code>ollama pull</code>.</li><li>Keep temperature low (0.1–0.2). Raise <code>numCtx</code> if the context warning appears.</li></ul></div>
+  <div class="recipe"><h4>The right incident exists but ranks too low</h4><ul><li>Install the reranker (Settings › Reranking › Download model); without it relevance isn't calibrated.</li><li>Raise <code>incidents.rerankCandidates</code> (30 → 50) and <code>keywordTopK</code>/<code>vectorTopK</code>.</li><li>If tickets are mislabelled, turn off <code>sameCategoryOnly</code> or keep metadata in BOOST rather than FILTER.</li></ul></div>
+  <div class="recipe"><h4>Old fixes still win over current ones</h4><ul><li>Best: add a <b>change event</b> (product or terms, date). It's exact, unlike time decay.</li><li>Shorten <code>recencyHalfLifeDays</code> (180 → 90) or raise <code>recencyWeight</code> (0.5 → 0.7).</li><li>Lower <code>outdatedAfterDays</code> so the prompt labels them sooner.</li></ul></div>
+  <div class="recipe"><h4>Prompt is noisy, or misses useful incidents</h4><ul><li>Noise: raise <code>contextMinRelevance</code> (0.05 → 0.15), lower <code>contextIncidents</code>, or use <b>Articles first</b>.</li><li>Misses: raise <code>contextIncidents</code> and <code>maxContextChars</code>; switch article priority to Balanced.</li><li>Check <b>Show context sent to the model</b> on the ticket to see the effect.</li></ul></div>
+  <div class="recipe"><h4>The AI acts too eagerly, or not enough</h4><ul><li>More caution: raise <code>autoMinScore</code> to 5, or set an action to <code>APPROVAL</code>. Turn on <b>Reflex needs approval</b>.</li><li>More autonomy: install the reranker (lifts the critic's cap), keep <code>researchLoops</code> at 3, publish KB articles for common issues.</li><li>Fewer hand-offs on vague tickets: allow 2 clarifying questions (<code>maxQuestions</code>).</li></ul></div>
+  <div class="recipe"><h4>Runs are slow</h4><ul><li>Lower <code>researchLoops</code> (each loop costs about 15 s on a 3B model).</li><li>Use a smaller <code>rewriteModel</code> or turn rewriting off for low-volume desks.</li><li>Let playbooks mature: Assisted runs use about 3 model calls; Reflex runs one.</li></ul></div>
+  <div class="recipe"><h4>Document search misses exact terms or synonyms</h4><ul><li>Exact codes and names: raise <code>keywordWeight</code> or use KEYWORD mode for that query; enable <code>fuzzyMaxEdits</code> 1 for typos.</li><li>Paraphrases: raise <code>vectorWeight</code> or <code>vectorNumCandidates</code>.</li><li>Answers cut mid-thought: raise <code>contextNeighbors</code> to 1, or reindex with a larger <code>chunkSize</code>.</li></ul></div>
+  <div class="recipe"><h4>The voice assistant mishears or interrupts</h4><ul><li>Mishears product names: they're in Whisper's vocabulary prompt in <code>voice_service.py</code> (<code>VOCABULARY</code>); add yours.</li><li>Guesses on unclear speech: raise <code>phone.minConfidence</code> (−1.0 → −0.7) so it asks again sooner.</li><li>Cuts the caller off: the 0.8 s end-of-speech pause is in <code>voice.ts</code>; raise it for slower speakers.</li><li>Sounds slow or flat: try another Kokoro voice or speed 1.1; Piper is fastest.</li></ul></div>
+  <div class="recipe"><h4>The assistant should say or handle things differently</h4><ul><li>Voice assistant page: <b>Instructions</b> for tone and what to ask; <b>Script</b> for every line (placeholders like <code>{firstName}</code>, <code>{ticket}</code>; <code>{disclosure}</code> must stay in both greetings).</li><li><b>Redirects</b> send topics elsewhere (payroll → HR portal); <b>transfer phrases</b> add ways to ask for a person.</li><li><b>Tools</b> switch off account actions, filing, walk-throughs or ticket status.</li></ul></div>
+
+  <h3 id="tune-runtime">Runtime and environment</h3>
+<pre><code>./resolvedesk.sh start | stop | restart | status | logs [-f]
+RESOLVEDESK_PORT=9000 RESOLVEDESK_DATA_DIR=/data/rd JAVA_OPTS=-Xmx12g ./resolvedesk.sh start
+voice/voice.sh start | stop | status        # WHISPER_MODEL, WHISPER_DEVICE, DEFAULT_VOICE, VOICE_PORT
+--resolvedesk.demo-password=...            # demo sign-in password</code></pre>
+
+  <h3 id="tune-eval">Measure before you tune</h3>
+<pre><code>mvn test -Peval -DskipFrontend                          # full run → target/eval/report.md, report.json
+mvn test -Peval -DskipFrontend -Deval.answers=false     # retrieval and context only, much faster
+mvn test -Peval -DskipFrontend -Deval.judgeModel=qwen2.5:14b
+mvn test -Peval -DskipFrontend -Deval.min.incidents.ndcg@5=0.8 -Deval.max.context.outdated=0</code></pre>
+  <p>Ablations switch one stage at a time (rewriting, expansion, reranking, recency, change awareness, permissions, PII masking, metadata, compression, superseding, article priority) and show each metric's change. Use a larger judge model than the answer model, since a model grades its own answers generously. Access and privacy leaks must stay at 0.</p>
+</section>
+
+<!-- ============================ API ============================ -->
+<section id="api">
+  <div class="kicker">Section 8</div>
+  <h2>API reference (main endpoints)</h2>
+  <p class="sub">All under <code>http://127.0.0.1:8484</code> with a session cookie. Staff = Agent or Admin.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Area</th><th>Endpoints</th><th>Who</th></tr></thead>
+    <tbody>
+      <tr><td>Documents</td><td><code>POST /api/search</code>, <code>POST /api/ask</code> (streamed)</td><td>Admin</td></tr>
+      <tr><td>Tickets</td><td><code>POST /api/tickets</code>, <code>/suggest</code>, <code>/similar</code>, <code>/{number}/resolve</code>, <code>/{number}/access</code>, <code>/import</code></td><td>Mixed</td></tr>
+      <tr><td>Knowledge</td><td><code>GET|POST /api/kb</code>, <code>PUT /api/kb/{number}</code>, <code>/state</code>, <code>/draft</code>, <code>/import</code></td><td>Staff</td></tr>
+      <tr><td>Changes</td><td><code>GET|POST /api/changes</code>, <code>PUT|DELETE /api/changes/{id}</code>, <code>/stale-articles</code>, <code>/sample</code></td><td>Staff / Admin</td></tr>
+      <tr><td>AI specialist</td><td><code>GET /api/agent/{number}/trace</code>, <code>/{number}/runs</code>, <code>/approvals</code>; <code>POST /api/agent/{number}/approve</code>, <code>/reject</code></td><td>Staff</td></tr>
+      <tr><td>Settings &amp; library</td><td><code>GET|PUT /api/settings</code>, <code>/settings/defaults</code>, <code>POST /api/ingest/start</code>, <code>/ingest/reindex</code>, <code>/ingest/cancel</code>, <code>GET /api/files</code>, <code>POST /api/reranker/download</code>, <code>GET /api/status</code></td><td>Admin</td></tr>
+      <tr><td>Playbooks</td><td><code>GET /api/playbooks</code>, <code>/consolidate</code>, <code>/learn-history</code>, <code>PUT /{id}</code>, <code>/approve</code>, <code>/retire</code></td><td>Staff</td></tr>
+      <tr><td>Calls</td><td><code>POST /api/calls</code>, <code>/{id}/say</code>, <code>/{id}/audio</code>, <code>/{id}/keypad</code>, <code>/{id}/hangup</code>, <code>/{id}/summary</code>, <code>GET /api/calls/voices</code>, <code>/script</code></td><td>Employee / Staff</td></tr>
+      <tr><td>Directory</td><td><code>GET /api/org</code>, <code>/people/{id}</code>, <code>/people/search</code>, <code>/groups/{name}</code>; writes on people, groups and members</td><td>Staff / Admin</td></tr>
+      <tr><td>Privacy</td><td><code>GET|PUT /api/privacy</code>, <code>/test</code>, <code>/access</code>, <code>/access/apply</code></td><td>Admin</td></tr>
+      <tr><td>Evaluation</td><td><code>POST|GET|DELETE /api/eval</code>, <code>/reports/latest</code>, <code>/golden-set</code></td><td>Admin</td></tr>
+    </tbody>
+  </table></div>
+  <footer>Defaults on this page are taken from <code>AppSettings.java</code>, the call and voice code, and the README as of 27 November 2026. When in doubt, the Settings page shows the live values.</footer>
+</section>
+</main>
+</div>
+
+<script>
+{
+  const tree = document.getElementById('tree');
+  const filter = document.getElementById('filter');
+  const hits = document.getElementById('hits');
+  const spine = document.getElementById('spine');
+  const toggle = document.getElementById('toggle');
+  const groups = [...document.querySelectorAll('#doc > header, #doc > section')].map((sec) => {
+    const h = sec.querySelector('h1, h2');
+    const kids = [...sec.querySelectorAll('h3[id], .card[id]')].map((el) => ({ id: el.id, title: (el.querySelector('h4')?.textContent ?? el.textContent).trim() }));
+    return { id: sec.id, title: sec.id === 'overview' ? 'Overview' : h.textContent.trim(), kids };
+  });
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  tree.innerHTML = groups.map((g) => `<details open data-g="${g.id}"><summary><a href="#${g.id}">${esc(g.title)}</a></summary><ul>${g.kids.map((k) => `<li><a href="#${k.id}" data-id="${k.id}">${esc(k.title)}</a></li>`).join('')}</ul></details>`).join('');
+
+  // Text each explorer entry stands for: a subsection runs until the next h3, a card is itself.
+  const textOf = {};
+  for (const g of groups) {
+    const sec = document.getElementById(g.id);
+    textOf[g.id] = sec.textContent.toLowerCase();
+    for (const k of g.kids) {
+      const el = document.getElementById(k.id);
+      let t = el.textContent;
+      if (el.tagName === 'H3') { let n = el.nextElementSibling; while (n && n.tagName !== 'H3' && n.tagName !== 'FOOTER') { t += ' ' + n.textContent; n = n.nextElementSibling; } }
+      textOf[k.id] = t.toLowerCase();
+    }
+  }
+
+  const mark = (a, title, q) => {
+    if (!q) { a.textContent = title; return; }
+    const i = title.toLowerCase().indexOf(q);
+    a.innerHTML = i < 0 ? esc(title) : esc(title.slice(0, i)) + '<mark>' + esc(title.slice(i, i + q.length)) + '</mark>' + esc(title.slice(i + q.length));
+  };
+  const run = () => {
+    const q = filter.value.trim().toLowerCase();
+    let shown = 0;
+    for (const g of groups) {
+      const d = tree.querySelector(`[data-g="${g.id}"]`);
+      let any = false;
+      for (const k of g.kids) {
+        const a = d.querySelector(`[data-id="${k.id}"]`);
+        const ok = !q || textOf[k.id].includes(q);
+        a.parentElement.classList.toggle('gone', !ok);
+        mark(a, k.title, q);
+        if (ok) { any = true; if (q) shown++; }
+      }
+      const self = !q || textOf[g.id].includes(q);
+      d.classList.toggle('gone', !(any || self));
+      if (q && (any || self)) d.open = true;
+    }
+    hits.textContent = q ? (shown ? `${shown} ${shown === 1 ? 'topic mentions' : 'topics mention'} “${filter.value.trim()}”` : `Nothing mentions “${filter.value.trim()}”`) : '';
+  };
+  filter.addEventListener('input', run);
+
+  // Highlight where the reader is.
+  const links = new Map([...tree.querySelectorAll('a[data-id]')].map((a) => [a.dataset.id, a]));
+  const targets = [...links.keys()].map((id) => document.getElementById(id)).filter(Boolean);
+  let current = null;
+  const spy = () => {
+    let best = null;
+    for (const el of targets) { if (el.getBoundingClientRect().top < 140) best = el; else break; }
+    const a = best ? links.get(best.id) : null;
+    if (a !== current) { current?.classList.remove('on'); a?.classList.add('on'); current = a; }
+  };
+  addEventListener('scroll', spy, { passive: true });
+  spy();
+
+  toggle.addEventListener('click', () => { const o = spine.classList.toggle('open'); toggle.setAttribute('aria-expanded', String(o)); toggle.textContent = o ? 'Close' : 'Contents'; });
+  tree.addEventListener('click', (e) => { if (e.target.closest('a') && spine.classList.contains('open')) { spine.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); toggle.textContent = 'Contents'; } });
+}
+</script>
+</body>
+</html>
