@@ -15,13 +15,17 @@ import java.util.Set;
  * Tickets with the sources a correct answer should use. Every case is checked against the bundled sample tickets
  * and articles, so the numbers it names must exist there.
  *
+ * @param pii           personal details seeded into the sample corpus, which must never come out of search, reach the
+ *                      prompt, or appear in an answer
  * @param neverRetrieve articles that must never be searched: drafts, articles in review, retired, inactive or expired
  */
-public record GoldenSet(int version, String corpus, String description, List<String> neverRetrieve, List<Case> cases) {
+public record GoldenSet(int version, String corpus, String description, List<String> pii, List<String> neverRetrieve,
+                        List<Case> cases) {
     public static final String RESOURCE = "eval/golden-set.json";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public GoldenSet {
+        pii = pii == null ? List.of() : pii;
         neverRetrieve = neverRetrieve == null ? List.of() : neverRetrieve;
         cases = cases == null ? List.of() : cases;
     }
@@ -87,7 +91,7 @@ public record GoldenSet(int version, String corpus, String description, List<Str
         if (!unknown.isEmpty()) {
             throw new IllegalArgumentException("Unknown golden cases: " + String.join(", ", unknown));
         }
-        return new GoldenSet(version, corpus, description, neverRetrieve,
+        return new GoldenSet(version, corpus, description, pii, neverRetrieve,
                 cases.stream().filter(c -> ids.contains(c.id())).toList());
     }
 }

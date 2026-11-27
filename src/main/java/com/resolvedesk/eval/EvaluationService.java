@@ -5,6 +5,7 @@ import com.resolvedesk.config.SettingsService;
 import com.resolvedesk.incident.IncidentSearchResult;
 import com.resolvedesk.incident.ResolutionService;
 import com.resolvedesk.ollama.OllamaClient;
+import com.resolvedesk.privacy.PiiRedactor;
 import com.resolvedesk.rerank.CrossEncoderReranker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +51,7 @@ public class EvaluationService {
     private final SettingsService settings;
     private final OllamaClient ollama;
     private final CrossEncoderReranker reranker;
+    private final PiiRedactor redactor;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "evaluation");
         t.setDaemon(true);
@@ -59,10 +61,12 @@ public class EvaluationService {
     private volatile Status status = Status.idle(null);
     private volatile EvalReport latest;
 
-    public EvaluationService(SettingsService settings, OllamaClient ollama, CrossEncoderReranker reranker) {
+    public EvaluationService(SettingsService settings, OllamaClient ollama, CrossEncoderReranker reranker,
+                             PiiRedactor redactor) {
         this.settings = settings;
         this.ollama = ollama;
         this.reranker = reranker;
+        this.redactor = redactor;
         this.latest = loadLatest();
     }
 
@@ -155,7 +159,7 @@ public class EvaluationService {
         }
 
         phase.accept("Building the sample corpus");
-        try (Sandbox sandbox = Sandbox.open(base, ollama, reranker)) {
+        try (Sandbox sandbox = Sandbox.open(base, ollama, reranker, redactor)) {
             warnings.addAll(sandbox.warnings);
             Set<String> neverRetrieve = new HashSet<>(golden.neverRetrieve());
             String judge = req.runJudge() ? judgeModel : null;
@@ -165,7 +169,7 @@ public class EvaluationService {
             List<EvalReport.CaseResult> cases = new ArrayList<>();
             for (GoldenSet.Case c : golden.cases()) {
                 check(cancelled);
-                cases.add(evaluate(sandbox, c, req, neverRetrieve, req.runAnswers(), judge, cancelled));
+                cases.add(evaluate(sandbox, c, req, neverRetrieve, golden.pii(), req.runAnswers(), judge, cancelled));
                 caseDone.run();
             }
             Map<String, Double> baseMetrics = Metrics.mean(cases.stream().map(EvalReport.CaseResult::metrics).toList());
@@ -191,7 +195,7 @@ public class EvaluationService {
                     List<Map<String, Double>> perCase = new ArrayList<>();
                     for (GoldenSet.Case c : golden.cases()) {
                         check(cancelled);
-                        perCase.add(evaluate(sandbox, c, req, neverRetrieve, req.runAnswerAblations(), judge,
+                        perCase.add(evaluate(sandbox, c, req, neverRetrieve, golden.pii(), req.runAnswerAblations(), judge,
                                 cancelled).metrics());
                         caseDone.run();
                     }
@@ -224,7 +228,7 @@ public class EvaluationService {
     // ---- One case ----------------------------------------------------------------------------------------------
 
     private EvalReport.CaseResult evaluate(Sandbox sandbox, GoldenSet.Case c, EvalRequest req, Set<String> neverRetrieve,
-                                           boolean withAnswer, String judgeModel, BooleanSupplier cancelled) {
+                                           List<String> pii, boolean withAnswer, String judgeModel, BooleanSupplier cancelled) {
         int ki = req.incidentK();
         int ka = req.articleK();
         ResolutionService.Prepared p = sandbox.resolution.prepare(c.query());
@@ -259,6 +263,13 @@ public class EvaluationService {
         m.put("context.outdated", c.negative() ? null : Metrics.flag(context.stream().anyMatch(outdated::contains)));
         m.put("context.chars", (double) p.contextChars());
 
+        // Everything that leaves search, the prompt, and (below) the answer, checked for seeded personal details.
+        StringBuilder exposed = new StringBuilder(p.context()).append('\n');
+        r.hits().forEach(h -> exposed.append(h.shortDescription()).append('\n').append(h.description()).append('\n')
+                .append(h.resolution()).append('\n'));
+        r.articles().forEach(a -> exposed.append(a.title()).append('\n').append(a.symptoms()).append('\n')
+                .append(a.steps()).append('\n'));
+
         EvalReport.Answer answer = null;
         if (withAnswer) {
             answer = answer(sandbox, p, c, judgeModel, cancelled);
@@ -273,7 +284,10 @@ public class EvaluationService {
             m.put("answer.forbidden", c.forbid().isEmpty() ? null : Metrics.flag(!answer.forbiddenFound().isEmpty()));
             m.put("answer.abstention", Metrics.flag(answer.abstained() == c.negative()));
             m.put("answer.judge", answer.judgeScore() == null ? null : answer.judgeScore().doubleValue());
+            exposed.append(answer.text());
         }
+        String seen = exposed.toString();
+        m.put("privacy.leak", pii.isEmpty() ? null : Metrics.flag(pii.stream().anyMatch(seen::contains)));
 
         List<EvalReport.Ranked> rankedIncidents = r.hits().stream().map(h -> new EvalReport.Ranked(h.number(),
                 c.incidents().getOrDefault(h.number(), 0), outdated.contains(h.number()), h.score(), h.relevance())).toList();
@@ -368,6 +382,8 @@ public class EvaluationService {
                         s -> s.incidents.recencyEnabled = !s.incidents.recencyEnabled),
                 new Ablation("changes", "change awareness", s -> s.incidents.changeAwareEnabled,
                         s -> s.incidents.changeAwareEnabled = !s.incidents.changeAwareEnabled),
+                new Ablation("privacy", "PII masking", s -> s.privacy.enabled,
+                        s -> s.privacy.enabled = !s.privacy.enabled),
                 new Ablation("metadata", "metadata matching", s -> s.incidents.metadataMode != AppSettings.MetadataMode.OFF,
                         s -> s.incidents.metadataMode = s.incidents.metadataMode == AppSettings.MetadataMode.OFF
                                 ? AppSettings.MetadataMode.BOOST : AppSettings.MetadataMode.OFF),
@@ -416,6 +432,7 @@ public class EvaluationService {
         g.put("answer.forbidden", "The answer contains a step from an outdated fix. Lower is better.");
         g.put("answer.abstention", "Answered when a fix exists and handed off when none does.");
         g.put("answer.judge", "The judge model's correctness grade, 1 to 5.");
+        g.put("privacy.leak", "A seeded personal detail came out of search, reached the prompt, or appeared in the answer. Must be 0.");
         return g;
     }
 

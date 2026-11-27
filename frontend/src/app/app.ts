@@ -24,6 +24,7 @@ import { Api, AuthStore, StatusStore } from './api';
             <a routerLink="/search" routerLinkActive="active">Docs search</a>
             <a routerLink="/library" routerLinkActive="active">Library</a>
             <a routerLink="/eval" routerLinkActive="active">Evaluation</a>
+            <a routerLink="/privacy" routerLinkActive="active">Privacy</a>
             <a routerLink="/settings" routerLinkActive="active">Settings</a>
           }
         </nav>

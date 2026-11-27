@@ -579,7 +579,7 @@ public class ResolverAgent {
         run.awaitingReply = true;
         Person requester = directory.get(t.requesterId());
         comment(t, (requester == null ? "" : "Hi " + requester.firstName() + ", ") + "I need one detail to find the right fix: "
-                + question + "\n\nReply here and I'll pick it up again.", "question");
+                + forRequester(question, t, requester) + "\n\nReply here and I'll pick it up again.", "question");
         step(run, AgentRun.Role.RESOLVER, "Asked the requester a question", question, 0);
         outcome(run, "Asked: " + question);
         save(run);
@@ -674,7 +674,7 @@ public class ResolverAgent {
         if (summary.isEmpty() || summary.toLowerCase(Locale.ROOT).contains("requester")) {
             summary = resolved ? "here's what I did about your ticket." : "here are the documented steps for this problem.";
         }
-        b.append(summary);
+        b.append(forRequester(summary, t, requester));
         b.append("\n\n");
         List<AgentRun.ActionRecord> done = run.actions.stream().filter(a -> a.status == AgentRun.ActionStatus.VERIFIED).toList();
         if (!done.isEmpty()) {
@@ -693,7 +693,7 @@ public class ResolverAgent {
         }
         List<Plan.Step> user = run.plan.of(Plan.Type.USER);
         if (!user.isEmpty()) {
-            b.append(resolved ? "What you need to do:\n" : "Try these steps:\n").append(numbered(user)).append('\n');
+            b.append(resolved ? "What you need to do:\n" : "Try these steps:\n").append(forRequester(numbered(user), t, requester)).append('\n');
         }
         b.append(resolved ? "If this didn't fix it, reopen the ticket and a person will pick it up."
                 : "Let me know below whether this fixed it.");
@@ -843,6 +843,16 @@ public class ResolverAgent {
         }
         c.issues().forEach(i -> parts.add("Issue: " + i));
         return String.join(" · ", parts);
+    }
+
+    /**
+     * Model-written text going to the requester. The model only saw masked past incidents, but it can still invent
+     * or echo someone's details; the requester's own name, email and whatever they wrote in the ticket are kept.
+     */
+    private String forRequester(String text, Ticket t, Person requester) {
+        List<String> own = requester == null ? List.of() : List.of(requester.name(), requester.email(), requester.firstName());
+        String ticketText = t.shortDescription() + "\n" + (t.description() == null ? "" : t.description());
+        return resolution.search().maskExcept(text, ticketText, own);
     }
 
     private static String numbered(List<Plan.Step> steps) {

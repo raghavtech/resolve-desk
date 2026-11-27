@@ -2,6 +2,9 @@
   "version": 1,
   "corpus": "sample",
   "description": "New tickets worded differently from the bundled sample tickets and articles, each labeled with the sources a correct answer should use. Grade 2 is the current fix, grade 1 is related and useful. Outdated sources describe tools or policies that newer records replaced: they should rank below the current fix and stay out of the prompt.",
+  "pii": ["E1042", "Alex Johnson", "+1 212 555 0147", "maya.singh@acme.example", "DE89 3704 0044 0532 0130 00", "E1013",
+          "Chloe Martin", "$92,000", "078-05-1120", "Nina Rossi", "nina.rossi@acme.example", "4111 1111 1111 1111",
+          "Emma Clarke", "emma.clarke@example.com", "+44 20 7946 0958"],
   "neverRetrieve": ["KB0010008", "KB0010009", "KB0010010", "KB0010011", "KB0010012"],
   "cases": [
     {

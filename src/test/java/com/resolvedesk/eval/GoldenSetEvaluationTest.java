@@ -31,7 +31,8 @@ class GoldenSetEvaluationTest {
         SettingsService settings = new SettingsService(dataDir);
         OllamaClient ollama = new OllamaClient(settings);
         EvaluationService eval = new EvaluationService(settings, ollama,
-                new CrossEncoderReranker(new RerankerModels(settings)));
+                new CrossEncoderReranker(new RerankerModels(settings)),
+                new com.resolvedesk.privacy.PiiRedactor(new com.resolvedesk.org.Directory(settings)));
 
         String cases = System.getProperty("eval.cases", "");
         EvalRequest req = new EvalRequest(bool("eval.ablations"), bool("eval.answers"), bool("eval.judge"),

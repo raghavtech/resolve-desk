@@ -27,6 +27,7 @@ public class AppSettings {
     @Valid @NotNull public Incidents incidents = new Incidents();
     @Valid @NotNull public Knowledge knowledge = new Knowledge();
     @Valid @NotNull public Agent agent = new Agent();
+    @Valid @NotNull public Privacy privacy = new Privacy();
 
     public enum RetrievalMode { HYBRID, VECTOR, KEYWORD }
     public enum FusionMethod { RRF, WEIGHTED }
@@ -39,6 +40,44 @@ public class AppSettings {
     public enum ArticlePriority { BALANCED, ARTICLES_FIRST, ARTICLES_ONLY }
     /** What the AI specialist may do with an action: nothing, ask a person first, or run it on its own. */
     public enum ActionMode { OFF, APPROVAL, AUTO }
+
+    /**
+     * Personal data in past incidents and articles is masked before anyone else sees it or it reaches the model.
+     * Each built-in detector can be switched off, admins add their own rules, and allow-listed values (the service
+     * desk's own email and phone line) are never masked.
+     */
+    public static class Privacy {
+        public boolean enabled = true;
+        public boolean emails = true;
+        public boolean phones = true;
+        public boolean idNumbers = true;
+        public boolean employeeIds = true;
+        public boolean financial = true;
+        public boolean salary = true;
+        public boolean names = true;
+        /** Support staff are work contacts, so their names stay in resolution steps. */
+        public boolean keepStaffNames = true;
+        /** The company's employee ID format, as a regular expression. Blank turns it off. */
+        @NotNull public String employeeIdPattern = "\\bE\\d{4,6}\\b";
+        @Valid @NotNull public List<PiiRule> customRules = new ArrayList<>();
+        /** Values never masked. * matches anything, as in *@support.acme.example. */
+        @NotNull public List<String> allowList = new ArrayList<>(List.of(
+                "servicedesk@acme.example", "*@support.acme.example", "hr@acme.example", "payroll@acme.example",
+                "privacy@acme.example", "+1 800 555 0100"));
+    }
+
+    /** An admin's own kind of personal data, such as a badge or passport number. */
+    public static class PiiRule {
+        @NotBlank @jakarta.validation.constraints.Size(max = 60) public String name = "";
+        /** A regular expression. With a capture group, only the group is masked. */
+        @NotBlank @jakarta.validation.constraints.Size(max = 500) public String pattern = "";
+        /** Blank makes one from the name, like [BADGE NUMBER]. */
+        @NotNull @jakarta.validation.constraints.Size(max = 60) public String placeholder = "";
+        /** Only match in sentences containing one of these words. Empty matches anywhere. */
+        @NotNull public List<String> contextWords = new ArrayList<>();
+        public boolean caseSensitive = false;
+        public boolean enabled = true;
+    }
 
     /** The AI specialist: explorer, critic and remediation, run by the resolver. */
     public static class Agent {

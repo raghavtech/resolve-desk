@@ -91,7 +91,8 @@ class IncidentSearchTest {
         changes = new ChangeService(settings, index, kb);
         changes.setClock(() -> now);
         search = new IncidentSearchService(settings, index, kb, ollama,
-                new CrossEncoderReranker(new RerankerModels(settings)), new QueryRewriter(ollama), changes);
+                new CrossEncoderReranker(new RerankerModels(settings)), new QueryRewriter(ollama), changes,
+                new com.resolvedesk.privacy.PiiRedactor(new com.resolvedesk.org.Directory(settings)));
         search.setClock(() -> now);
         tickets = new TicketService(index);
         tickets.setClock(() -> NOW);
@@ -792,5 +793,42 @@ class IncidentSearchTest {
                 || ch.outdates(index.get("INC0010070")));
         assertThat(changes.all()).anyMatch(ch -> ch.outdates(index.get("INC0010001")));
         assertThat(changes.all()).anyMatch(ch -> ch.outdates(index.get("HRC0010001")));
+    }
+
+
+    // ---- Personal data ------------------------------------------------------------------------------------------
+
+    @Test
+    void searchMasksPersonalDataButTheTicketKeepsIt() {
+        index.upsert(List.of(resolved("HRC0000001", Ticket.Category.HR, "Employment letter for Chloe Martin",
+                "Landlord needs proof. Call me on +44 20 7946 0958.",
+                "Letter confirms a base salary of $92,000. Questions to payroll@acme.example.", 10)));
+        IncidentSearchResult r = query("Employment verification letter", "landlord needs proof", "HR", null);
+        IncidentSearchResult.Hit h = r.hits().get(0);
+        assertThat(h.shortDescription()).isEqualTo("Employment letter for [PERSON]");
+        assertThat(h.description()).isEqualTo("Landlord needs proof. Call me on [PHONE].");
+        // The payroll mailbox is on the default allow-list, so it survives in the steps.
+        assertThat(h.resolution()).isEqualTo("Letter confirms a base salary of [SALARY]. Questions to payroll@acme.example.");
+        assertThat(r.trace()).anyMatch(st -> st.name().equals("PII redaction") && st.results() == 3
+                && st.detail().contains("1 salary"));
+        assertThat(index.get("HRC0000001").description()).contains("+44 20 7946 0958");
+
+        AppSettings s = settings.get();
+        s.privacy.enabled = false;
+        settings.update(s);
+        assertThat(query("Employment verification letter", "landlord needs proof", "HR", null).hits().get(0).description())
+                .contains("+44 20 7946 0958");
+    }
+
+    @Test
+    void draftsLeaveTheTicketsPersonalDataOut() {
+        Ticket t = tickets.create(new TicketService.NewTicket("Badge broken for Alex Johnson",
+                "Employee ID E1042, call +1 212 555 0147", "IT", "sam", null, null));
+        ollama.draftFailure = new OllamaClient.UnavailableException("down", null);
+        Article a = knowledge.draft(new KnowledgeService.DraftRequest(t.number(), null, null, null, null, null, null)).article();
+        assertThat(a.title()).isEqualTo("Badge broken for [PERSON]");
+        assertThat(a.symptoms()).isEqualTo("Employee ID [EMPLOYEE ID], call [PHONE]");
+        assertThat(search.maskExcept("Alex Johnson, call +1 212 555 0147 or Chloe Martin", "my number is +1 212 555 0147",
+                List.of("Alex Johnson"))).isEqualTo("Alex Johnson, call +1 212 555 0147 or [PERSON]");
     }
 }

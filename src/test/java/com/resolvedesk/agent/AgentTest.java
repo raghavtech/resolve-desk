@@ -5,6 +5,7 @@ import com.resolvedesk.config.SettingsService;
 import com.resolvedesk.incident.Article;
 import com.resolvedesk.incident.IncidentIndex;
 import com.resolvedesk.incident.ChangeService;
+import com.resolvedesk.privacy.PiiRedactor;
 import com.resolvedesk.incident.IncidentSearchService;
 import com.resolvedesk.incident.KnowledgeIndex;
 import com.resolvedesk.incident.KnowledgeService;
@@ -118,7 +119,7 @@ class AgentTest {
         kb = new KnowledgeIndex(settings, ollama);
         CrossEncoderReranker reranker = new CrossEncoderReranker(new RerankerModels(settings));
         IncidentSearchService search = new IncidentSearchService(settings, index, kb, ollama, reranker, new QueryRewriter(ollama),
-                new ChangeService(settings, index, kb));
+                new ChangeService(settings, index, kb), new PiiRedactor(new Directory(settings)));
         tickets = new TicketService(index);
         journal = new TicketJournal(settings);
         directory = new Directory(settings);
@@ -679,7 +680,7 @@ class AgentTest {
         ollama.triage = "{\"category\": \"IT\", \"subCategory\": \"Quantum flux\", \"impact\": \"team\", \"urgency\": \"high\"}";
         TriageService triage = new TriageService(settings, new IncidentSearchService(settings, index, kb, ollama,
                 new CrossEncoderReranker(new RerankerModels(settings)), new QueryRewriter(ollama),
-                new ChangeService(settings, index, kb)), ollama);
+                new ChangeService(settings, index, kb), new PiiRedactor(directory)), ollama);
         TriageService.Triage tr = triage.predict("VPN is down for our whole team", null, null);
         // Not in the list, so the keyword rules decide.
         assertThat(tr.subCategory()).isEqualTo("Network & VPN");

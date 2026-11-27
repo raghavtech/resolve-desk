@@ -15,6 +15,7 @@ import { InboxPage } from './inbox-page';
 import { ResetPage } from './reset-page';
 import { EvalPage } from './eval-page';
 import { ChangesPage } from './changes-page';
+import { PrivacyPage } from './privacy-page';
 
 /** Signed in, and with at least the given role; otherwise to sign-in or the person's home page. */
 function need(level: 'any' | 'staff' | 'admin'): CanActivateFn {
@@ -51,6 +52,7 @@ export const routes: Routes = [
   { path: 'search', component: SearchPage, canActivate: [need('admin')], title: 'Search · ResolveDesk' },
   { path: 'library', component: LibraryPage, canActivate: [need('admin')], title: 'Library · ResolveDesk' },
   { path: 'eval', component: EvalPage, canActivate: [need('admin')], title: 'Evaluation · ResolveDesk' },
+  { path: 'privacy', component: PrivacyPage, canActivate: [need('admin')], title: 'Privacy · ResolveDesk' },
   { path: 'settings', component: SettingsPage, canActivate: [need('admin')], title: 'Settings · ResolveDesk' },
   { path: '**', redirectTo: '' },
 ];

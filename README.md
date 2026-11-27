@@ -106,6 +106,32 @@ A change needs a product or terms, so it can't mark everything as outdated. It a
 
 API: `GET /api/changes` (with the number of incidents and articles each affects), `GET /api/changes/stale-articles`, `POST /api/changes` (`{"effectiveAt": "2026-03-01", "title": "...", "product": "VPN", "location": null, "terms": ["AnyConnect"]}`), `PUT/DELETE /api/changes/{id}`, `POST /api/changes/sample`. Changes are stored in `changes.json` in the data folder.
 
+## Privacy: PII masking
+
+Past incidents are shown to other people and sent to the AI, so personal data in them is masked first: `Called [PERSON] on [PHONE]` instead of a real name and number. Tickets keep the original, so the requester and the staff working the ticket still see what was written.
+
+What is masked, and where:
+- **Everything search returns:** incident and article text in similar-incident results, ticket suggestions, the AI specialist's context and plans, and the pipeline trace. Ranking still uses the original text, which never leaves search. The trace shows a "PII redaction" stage with counts.
+- **Knowledge drafts,** which become articles everyone can read.
+- **The AI specialist's replies to requesters.** The requester's own name, email and whatever they wrote in their ticket are kept; anyone else's details are masked.
+
+The **Privacy** page (IT admin) controls it:
+- **Built-in detectors**, each switchable:
+  - emails and phone numbers (9 to 15 digits, so `ext. 4357` stays);
+  - ID numbers (US SSN, Aadhaar, PAN, UK NI);
+  - employee IDs (company format, `E1042` by default, and any number after "employee ID");
+  - card numbers (Luhn-checked) and bank accounts (IBAN, or a number after "account" or "routing");
+  - salary figures: an amount counts only when its sentence is about pay, so a $500 refund limit stays;
+  - names: everyone in the directory, names after Mr/Ms/Dr, and two-word names after words like "called", "manager" or "customer".
+- **Keep support staff names** (on by default): staff are work contacts, so "ask Grace Kim in Payroll" stays readable.
+- **Your own rules:** a name, a regular expression (with a capture group, only the group is masked), an optional placeholder, and optional context words that limit the rule to sentences mentioning them, for example a badge rule `#?(\d{5})` only near "badge".
+- **Never mask:** an allow-list of contact details that must survive in resolution steps, such as `servicedesk@acme.example` or `*@support.acme.example`. Phone entries match by digits, so spacing doesn't matter.
+- **Test:** paste text and see what the settings on the page, saved or not, would mask and why.
+
+Detection is rules, not a model: fast, predictable and testable, but it can miss a name that isn't in the directory and isn't introduced by a cue word. A test runs the detectors over the whole sample corpus and checks that they find exactly the seeded details and nothing else.
+
+API (admin): `GET/PUT /api/privacy`, `POST /api/privacy/test` (`{"text": "...", "config": {...}}`).
+
 ## Knowledge base
 
 The **Knowledge** page holds the company's documented fixes for specific issues. Each article has a title, symptoms, an optional cause, numbered steps, keywords, and optionally a product, location and valid-to date. Articles move through **Draft → In review → Published → Retired**. **Search uses an article only while it is published, active and within its valid-to date.** The valid-to date is checked on every search, so an article expires without anyone touching it.
@@ -187,8 +213,9 @@ Each run builds a **sandbox**: the sample tickets, articles and change events in
 | Coverage | Whether "documented" or "undocumented" was judged correctly |
 | Context | Recall (current fixes that reached the prompt), precision, whether an outdated source reached it, and its size |
 | Answers | Citation validity (cited numbers that were retrieved), citation relevance, cites an outdated source, step coverage, forbidden outdated steps, correct hand-off, and an LLM-as-judge grade from 1 to 5 |
+| Privacy | Leak: any of the personal details seeded into the sample tickets came out of search, reached the prompt, or appeared in an answer. Must be 0 |
 
-**Ablations** switch one stage at a time the other way from your settings and show each metric's change from the baseline. The stages are rewriting, expansion, reranking, recency, change awareness, metadata matching, compression, superseding outdated incidents, and article priority. The sandbox loads the sample change events too. Each ticket is rewritten once per run and the rewrites are reused by every variant, so a change comes only from the stage that was switched. Answers are generated for the baseline only, unless you pass `answerAblations`.
+**Ablations** switch one stage at a time the other way from your settings and show each metric's change from the baseline. The stages are rewriting, expansion, reranking, recency, change awareness, PII masking, metadata matching, compression, superseding outdated incidents, and article priority. The sandbox loads the sample change events too. Each ticket is rewritten once per run and the rewrites are reused by every variant, so a change comes only from the stage that was switched. Answers are generated for the baseline only, unless you pass `answerAblations`.
 
 Run it from Maven (it needs Ollama, and takes a few minutes with answers):
 

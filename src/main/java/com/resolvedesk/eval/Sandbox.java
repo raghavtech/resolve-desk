@@ -12,6 +12,7 @@ import com.resolvedesk.incident.ResolutionService;
 import com.resolvedesk.incident.Ticket;
 import com.resolvedesk.incident.TicketService;
 import com.resolvedesk.ollama.OllamaClient;
+import com.resolvedesk.privacy.PiiRedactor;
 import com.resolvedesk.rerank.CrossEncoderReranker;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,7 +46,8 @@ final class Sandbox implements AutoCloseable {
     final ResolutionService resolution;
     final List<String> warnings = new ArrayList<>();
 
-    private Sandbox(Path dir, AppSettings base, OllamaClient ollama, CrossEncoderReranker reranker) throws IOException {
+    private Sandbox(Path dir, AppSettings base, OllamaClient ollama, CrossEncoderReranker reranker, PiiRedactor redactor)
+            throws IOException {
         this.dir = dir;
         this.settings = new SettingsService(dir.toString());
         settings.update(copy(base));
@@ -53,16 +55,16 @@ final class Sandbox implements AutoCloseable {
         this.knowledge = new KnowledgeIndex(settings, ollama);
         this.changes = new ChangeService(settings, incidents, knowledge);
         this.search = new IncidentSearchService(settings, incidents, knowledge, ollama, reranker,
-                new CachingRewriter(ollama), changes);
+                new CachingRewriter(ollama), changes, redactor);
         this.resolution = new ResolutionService(settings, search, ollama, reranker);
     }
 
     /** Builds the indexes. This embeds every sample ticket and article, so Ollama must be running. */
-    static Sandbox open(AppSettings base, OllamaClient ollama, CrossEncoderReranker reranker) {
+    static Sandbox open(AppSettings base, OllamaClient ollama, CrossEncoderReranker reranker, PiiRedactor redactor) {
         Path dir = null;
         try {
             dir = Files.createTempDirectory("resolvedesk-eval-");
-            Sandbox s = new Sandbox(dir, base, ollama, reranker);
+            Sandbox s = new Sandbox(dir, base, ollama, reranker, redactor);
             try {
                 TicketService.ImportReport t = new TicketService(s.incidents).importSample(true);
                 t.errors().forEach(e -> s.warnings.add("Sample tickets: " + e));

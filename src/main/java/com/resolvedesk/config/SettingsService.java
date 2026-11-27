@@ -81,6 +81,16 @@ public class SettingsService {
         if (s.agent.approvalMinScore > s.agent.autoMinScore) {
             throw new IllegalArgumentException("The approval score can't be higher than the automatic action score.");
         }
+        if (!s.privacy.employeeIdPattern.isBlank()) {
+            com.resolvedesk.privacy.PiiRedactor.check("Employee ID format", s.privacy.employeeIdPattern);
+        }
+        java.util.Set<String> ruleNames = new java.util.HashSet<>();
+        for (AppSettings.PiiRule r : s.privacy.customRules) {
+            com.resolvedesk.privacy.PiiRedactor.check(r.name, r.pattern);
+            if (!ruleNames.add(r.name.trim().toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("Two privacy rules are both called \"" + r.name.trim() + "\".");
+            }
+        }
         if (s.retrieval.vectorNumCandidates < s.retrieval.vectorTopK) {
             throw new IllegalArgumentException("Vector search candidates must be at least the vector top K.");
         }

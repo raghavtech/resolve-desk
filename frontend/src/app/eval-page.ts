@@ -13,11 +13,12 @@ const GROUPS: Group[] = [
   { title: 'Coverage', prefix: 'coverage.' },
   { title: 'Context sent to the model', prefix: 'context.' },
   { title: 'Answers', prefix: 'answer.' },
+  { title: 'Privacy', prefix: 'privacy.' },
 ];
 
 /** The metrics the ablation table shows unless "All metrics" is on. Matched by prefix, since k is in the name. */
 const KEY_METRICS = ['incidents.ndcg@', 'incidents.currentFirst', 'incidents.stale@', 'articles.ndcg@', 'coverage.accuracy',
-  'context.recall', 'context.precision', 'context.outdated', 'answer.stepCoverage', 'answer.judge'];
+  'context.recall', 'context.precision', 'context.outdated', 'answer.stepCoverage', 'answer.judge', 'privacy.leak'];
 
 /** The golden-set evaluation: start a run, follow it, and read what each stage of the pipeline is worth. */
 @Component({
@@ -425,6 +426,7 @@ export class EvalPage implements OnDestroy {
       recall: 'Recall', precision: 'Precision', outdated: 'Outdated in prompt', chars: 'Characters',
       citationValid: 'Citations valid', citationRelevant: 'Citations relevant', citesOutdated: 'Cites outdated',
       stepCoverage: 'Step coverage', forbidden: 'Outdated steps', abstention: 'Hand-off correct', judge: 'Judge (1–5)',
+      leak: 'PII leak',
     };
     const label = nice[name] ?? name.replace(/^ndcg/, 'nDCG').replace(/^recall/, 'Recall').replace(/^stale/, 'Stale');
     return label;
@@ -432,7 +434,7 @@ export class EvalPage implements OnDestroy {
 
   /** Column headings name the source too, since incident and article nDCG sit side by side. */
   col(k: string) {
-    const group = ({ incidents: 'Incidents', articles: 'Articles', coverage: 'Coverage', context: 'Prompt', answer: 'Answer' } as Record<string, string>)[k.split('.')[0]] ?? '';
+    const group = ({ incidents: 'Incidents', articles: 'Articles', coverage: 'Coverage', context: 'Prompt', answer: 'Answer', privacy: 'Privacy' } as Record<string, string>)[k.split('.')[0]] ?? '';
     return `${group} ${this.short(k).toLowerCase().replace('ndcg', 'nDCG').replace('mrr', 'MRR')}`;
   }
 

@@ -120,7 +120,11 @@ Especially important for HR cases.
 - Filter by the viewer's role in the Lucene query, before retrieval. Filtering after retrieval is not enough.
 - Needs authentication and roles, which the app doesn't have yet.
 
-### PII redaction
+### PII redaction (done)
+
+Implemented in `com.resolvedesk.privacy.PiiRedactor` with a Privacy page: built-in detectors, admin rules, an
+allow-list and a test bench. Text is masked as it leaves search rather than at index time, because the incident index
+is also the ticket store and the ticket must keep the original.
 
 - Detect names, employee IDs, phone numbers, emails and salary figures.
 - Mask them before indexing and before any text reaches the LLM, and keep the originals only on the ticket itself.

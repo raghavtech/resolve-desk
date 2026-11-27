@@ -67,6 +67,11 @@ public class ResolutionService {
         }
     }
 
+    /** The search service, whose privacy masking callers reuse for what they write to requesters. */
+    public IncidentSearchService search() {
+        return search;
+    }
+
     public Prepared prepare(IncidentQuery q) {
         AppSettings cfg = settings.get();
         AppSettings.Incidents ic = cfg.incidents;

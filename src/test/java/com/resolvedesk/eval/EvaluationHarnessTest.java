@@ -73,8 +73,9 @@ class EvaluationHarnessTest {
         }
     }
 
-    private EvaluationService service(SettingsService settings, FakeOllama ollama) {
-        return new EvaluationService(settings, ollama, new CrossEncoderReranker(new RerankerModels(settings)));
+    private EvaluationService service(SettingsService settings, FakeOllama ollama) throws java.io.IOException {
+        return new EvaluationService(settings, ollama, new CrossEncoderReranker(new RerankerModels(settings)),
+                new com.resolvedesk.privacy.PiiRedactor(new com.resolvedesk.org.Directory(settings)));
     }
 
     @Test
@@ -106,6 +107,9 @@ class EvaluationHarnessTest {
         assertThat(variant(r, "compression").delta().get("context.chars")).isPositive();
         assertThat(variant(r, "articlePriority").delta().get("context.precision")).isNegative();
         assertThat(variant(r, "supersede").skipped()).isFalse();
+        // Seeded personal details never leave search; with masking off, they do.
+        assertThat(m.get("privacy.leak")).isZero();
+        assertThat(variant(r, "privacy").delta().get("privacy.leak")).isPositive();
 
         EvalReport.CaseResult vpn = r.cases().stream().filter(c -> c.id().equals("vpn-home")).findFirst().orElseThrow();
         assertThat(vpn.documented()).isTrue();

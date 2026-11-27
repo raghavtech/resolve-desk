@@ -353,6 +353,33 @@ export interface IncidentQuery {
   assignmentGroup?: string;
 }
 
+export interface PiiRule {
+  name: string;
+  pattern: string;
+  placeholder: string;
+  contextWords: string[];
+  caseSensitive: boolean;
+  enabled: boolean;
+}
+
+export interface PrivacyConfig {
+  enabled: boolean;
+  emails: boolean;
+  phones: boolean;
+  idNumbers: boolean;
+  employeeIds: boolean;
+  financial: boolean;
+  salary: boolean;
+  names: boolean;
+  keepStaffNames: boolean;
+  employeeIdPattern: string;
+  customRules: PiiRule[];
+  allowList: string[];
+}
+
+export interface PiiBuiltIn { key: keyof PrivacyConfig; label: string; placeholder: string; description: string; example: string }
+export interface PiiFinding { kind: string; placeholder: string; start: number; end: number; value: string }
+
 export interface ChangeRef { id: string; title: string; effectiveAt: string }
 
 export interface ChangeEvent {
@@ -631,7 +658,7 @@ export interface EvalRequest {
 
 /** Metrics where a smaller number is better, so a drop is an improvement. */
 export function lowerIsBetter(metric: string): boolean {
-  return ['stale@', 'unusableLeak', 'context.outdated', 'context.chars', 'citesOutdated', 'answer.forbidden'].some((m) => metric.includes(m));
+  return ['stale@', 'unusableLeak', 'context.outdated', 'context.chars', 'citesOutdated', 'answer.forbidden', 'privacy.leak'].some((m) => metric.includes(m));
 }
 
 export function errorMessage(e: unknown): string {
@@ -766,6 +793,15 @@ export class Api {
   }
   dashboard(days = 14) {
     return firstValueFrom(this.http.get<Dashboard>(`/api/dashboard?days=${days}`));
+  }
+  privacy() {
+    return firstValueFrom(this.http.get<{ config: PrivacyConfig; builtIns: PiiBuiltIn[] }>('/api/privacy'));
+  }
+  savePrivacy(config: PrivacyConfig) {
+    return firstValueFrom(this.http.put<PrivacyConfig>('/api/privacy', config));
+  }
+  testPrivacy(text: string, config: PrivacyConfig) {
+    return firstValueFrom(this.http.post<{ redacted: string; findings: PiiFinding[] }>('/api/privacy/test', { text, config }));
   }
   changes() {
     return firstValueFrom(this.http.get<{ change: ChangeEvent; incidents: number; articles: number }[]>('/api/changes'));

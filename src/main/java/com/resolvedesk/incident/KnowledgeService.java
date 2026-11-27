@@ -154,6 +154,10 @@ public class KnowledgeService {
         String product = first(req.product(), ticket == null ? null : ticket.product());
         String location = first(req.location(), ticket == null ? null : ticket.location());
         String resolution = first(req.resolution(), ticket == null ? null : ticket.resolution());
+        // A draft becomes an article everyone can read, so the ticket's personal details stay out of it.
+        shortDescription = search.mask(shortDescription);
+        description = search.mask(description);
+        resolution = search.mask(resolution);
 
         // Similar current incidents fill in steps the ticket alone doesn't have. Rewriting is skipped for speed.
         IncidentSearchResult similar = search.search(new IncidentQuery(shortDescription, description, category.name(),

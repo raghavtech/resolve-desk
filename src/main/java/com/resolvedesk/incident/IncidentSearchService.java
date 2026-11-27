@@ -3,6 +3,7 @@ package com.resolvedesk.incident;
 import com.resolvedesk.config.AppSettings;
 import com.resolvedesk.config.SettingsService;
 import com.resolvedesk.ollama.OllamaClient;
+import com.resolvedesk.privacy.PiiRedactor;
 import com.resolvedesk.rerank.CrossEncoderReranker;
 import com.resolvedesk.search.SearchResult;
 import org.apache.lucene.analysis.Analyzer;
@@ -53,6 +54,8 @@ import java.util.function.Supplier;
  *   <li>Change awareness: an incident resolved before a change event that applies to it (see {@link ChangeEvent})
  *       keeps only a small share of its score. Articles updated before one are flagged, not demoted.</li>
  * </ol>
+ * Everything returned has personal data masked by {@link PiiRedactor}: these records are shown to other people and
+ * sent to the model. Ranking uses the original text, which never leaves this class.
  * Context compression and generation follow in {@link ResolutionService}.
  */
 @Service
@@ -66,11 +69,12 @@ public class IncidentSearchService {
     private final CrossEncoderReranker reranker;
     private final QueryRewriter rewriter;
     private final ChangeService changes;
+    private final PiiRedactor redactor;
     private Supplier<Instant> clock = Instant::now;
 
     public IncidentSearchService(SettingsService settings, IncidentIndex index, KnowledgeIndex knowledge,
                                  OllamaClient ollama, CrossEncoderReranker reranker, QueryRewriter rewriter,
-                                 ChangeService changes) {
+                                 ChangeService changes, PiiRedactor redactor) {
         this.settings = settings;
         this.index = index;
         this.knowledge = knowledge;
@@ -78,6 +82,23 @@ public class IncidentSearchService {
         this.reranker = reranker;
         this.rewriter = rewriter;
         this.changes = changes;
+        this.redactor = redactor;
+    }
+
+    /** Masks personal data in text with the current privacy settings, for callers that publish what they write. */
+    public String mask(String text) {
+        return redactor.redact(text, settings.get().privacy);
+    }
+
+    /**
+     * Masks personal data that isn't already in {@code own}, such as the requester's own ticket, so an answer can
+     * repeat their details back to them but nobody else's.
+     */
+    public String maskExcept(String text, String own, java.util.Collection<String> alsoAllowed) {
+        AppSettings.Privacy p = settings.get().privacy;
+        Set<String> allowed = new HashSet<>(redactor.values(own, p));
+        allowed.addAll(alsoAllowed);
+        return redactor.redact(text, p, allowed).text();
     }
 
     /** For tests that need a fixed "today". */
@@ -366,12 +387,14 @@ public class IncidentSearchService {
                     + (stale == 0 ? "" : ", " + stale + " articles updated before one")));
         }
 
+        long pt = System.currentTimeMillis();
+        Masker mask = new Masker(cfg.privacy);
         List<IncidentSearchResult.Hit> hits = new ArrayList<>();
         for (int i = 0; i < Math.min(topK, incidents.size()); i++) {
             Candidate c = incidents.get(i);
             Ticket k = c.ticket;
-            hits.add(new IncidentSearchResult.Hit(i + 1, c.relevanceRank, k.number(), k.category(), k.shortDescription(),
-                    k.description(), k.resolution(), k.assignmentGroup(), k.product(), k.location(), k.openedAt(),
+            hits.add(new IncidentSearchResult.Hit(i + 1, c.relevanceRank, k.number(), k.category(), mask.apply(k.shortDescription()),
+                    mask.apply(k.description()), mask.apply(k.resolution()), k.assignmentGroup(), k.product(), k.location(), k.openedAt(),
                     k.resolvedAt(), c.ageDays, c.keywordRank, c.vectorRank, c.vectorScore, c.matchedQueries,
                     c.expansionMatch, c.fused, c.rerankScore, c.relevance, c.metadataMatch, c.recency, c.score,
                     IncidentSearchResult.ChangeRef.of(c.change)));
@@ -381,10 +404,14 @@ public class IncidentSearchService {
             Candidate c = articles.get(i);
             Article a = c.article;
             articleHits.add(new IncidentSearchResult.ArticleHit(i + 1, c.relevanceRank, a.number(), a.category(),
-                    a.title(), a.symptoms(), a.cause(), a.steps(), a.keywords(), a.product(), a.location(),
+                    mask.apply(a.title()), mask.apply(a.symptoms()), mask.apply(a.cause()), mask.apply(a.steps()), a.keywords(), a.product(), a.location(),
                     a.updatedAt(), c.ageDays, c.keywordRank, c.vectorRank, c.matchedQueries, c.expansionMatch,
                     c.fused, c.rerankScore, c.relevance, c.metadataMatch, c.recency, c.score,
                     IncidentSearchResult.ChangeRef.of(c.change)));
+        }
+        if (cfg.privacy.enabled) {
+            trace.add(new SearchResult.Stage("PII redaction", mask.total, System.currentTimeMillis() - pt,
+                    mask.total == 0 ? "nothing to mask" : mask.summary()));
         }
         IncidentSearchResult.Coverage coverage = noCoverage;
         if (articleSearcher != null) {
@@ -400,6 +427,33 @@ public class IncidentSearchService {
         }
         return new IncidentSearchResult(hits, articleHits, coverage, queries, expansions, trace, warnings, scoring,
                 System.currentTimeMillis() - started);
+    }
+
+    /** Masks each returned text field and keeps a tally for the trace. */
+    private final class Masker {
+        final AppSettings.Privacy cfg;
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        int total;
+
+        Masker(AppSettings.Privacy cfg) {
+            this.cfg = cfg;
+        }
+
+        String apply(String text) {
+            if (text == null || !cfg.enabled) {
+                return text;
+            }
+            PiiRedactor.Result r = redactor.redact(text, cfg, Set.of());
+            r.counts().forEach((k, v) -> counts.merge(k, v, Integer::sum));
+            total += r.total();
+            return r.text();
+        }
+
+        String summary() {
+            List<String> parts = new ArrayList<>();
+            counts.forEach((k, v) -> parts.add(v + " " + k.toLowerCase(java.util.Locale.ROOT)));
+            return String.join(", ", parts) + " masked";
+        }
     }
 
     private record Retrieval(List<Candidate> candidates, int keywordHits, int vectorHits, long keywordMillis,
