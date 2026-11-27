@@ -11,16 +11,26 @@ import {
   imports: [DatePipe, RouterLink],
   template: `
     <div class="page">
-      <h1>{{ auth.staff() ? 'Tickets' : 'My tickets' }}</h1>
-      <p class="muted lead">
-        File a ticket with IT, HR or customer service. The AI specialist picks it up first: it checks knowledge
-        articles and recently resolved incidents, fixes what it safely can, and passes the rest to a person.
-      </p>
+      <div class="page-head">
+        <div>
+          <h1>{{ auth.staff() ? 'Tickets' : 'My tickets' }}</h1>
+          <p class="muted lead">
+            File a ticket with IT, HR or customer service. The AI specialist picks it up first: it checks knowledge
+            articles and recently resolved incidents, fixes what it safely can, and passes the rest to a person.
+          </p>
+        </div>
+        @if (auth.staff()) {
+          <button type="button" class="btn" [class.primary]="!formOpen()" [attr.aria-expanded]="formOpen()" (click)="formOpen.set(!formOpen())">
+            {{ formOpen() ? 'Close form' : 'New ticket' }}
+          </button>
+        }
+      </div>
 
       @if (error(); as e) {
         <div class="notice bad" role="alert">{{ e }}</div>
       }
 
+      @if (formOpen()) {
       <section class="card">
         <h2>New ticket</h2>
         <form class="ticket-form" (submit)="create($event)">
@@ -39,11 +49,11 @@ import {
                       [value]="description()" (input)="description.set(d.value); preview()"></textarea>
           </label>
           <div class="row meta-row">
-            <label class="stack">Product or service <span class="muted">(optional)</span>
+            <label class="stack"><span>Product or service <span class="muted">(optional)</span></span>
               <input #pr type="text" maxlength="200" list="products" placeholder="VPN, Payroll, Billing…"
                      [value]="product()" (input)="product.set(pr.value); preview()" />
             </label>
-            <label class="stack">Location <span class="muted">(optional)</span>
+            <label class="stack"><span>Location <span class="muted">(optional)</span></span>
               <input #lo type="text" maxlength="200" list="locations" placeholder="London, Remote…"
                      [value]="location()" (input)="location.set(lo.value); preview()" />
             </label>
@@ -97,6 +107,7 @@ import {
           </div>
         </form>
       </section>
+      }
 
       <section class="card">
         <div class="card-head">
@@ -196,6 +207,8 @@ export class TicketsPage implements OnDestroy {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   readonly auth = inject(AuthStore);
+  /** Staff mostly work the queue, so the form starts closed for them. */
+  readonly formOpen = signal(!this.auth.staff());
   readonly priorityLabels = PRIORITY_LABELS;
 
   readonly categories: Category[] = ['IT', 'HR', 'CSM'];

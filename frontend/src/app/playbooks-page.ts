@@ -1,20 +1,29 @@
 import { Component, OnDestroy, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, errorMessage } from './api';
+import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookEdit, PlaybookOverview, errorMessage } from './api';
+
+/** The automated actions a playbook can run, by category. The policy gate still decides each one. */
+const ACTIONS: Record<string, { id: string; label: string }[]> = {
+  IT: [
+    { id: 'unlock_account', label: 'Unlock network account' },
+    { id: 'send_password_reset_link', label: 'Send password reset link' },
+  ],
+};
 
 /**
  * What the AI specialist has learned. Resolved tickets become lessons with a verdict, lessons about the same problem
- * become playbooks, and each playbook earns trust (Learning, Assisted, Reflex) from its record. In shadow mode the
- * AI records which playbook it would have used, but still runs the full pipeline, so recognition can be checked
- * against what actually fixed each ticket before it is trusted to skip anything.
+ * become playbooks, and each playbook earns trust (Learning, Assisted, Reflex) from its record. Staff can edit a
+ * playbook's steps, who does each one, and its actions; consolidation then keeps their version.
  */
 @Component({
   selector: 'app-playbooks-page',
   imports: [DatePipe, DecimalPipe, PercentPipe, RouterLink],
   styles: [`
-    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0 12px; }
+    .tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
+    .pid { margin-right: 8px; font-variant-numeric: tabular-nums; }
+    .mode-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; color: var(--ink); }
     .tile .k { color: var(--muted); font-size: 13px; }
     .tile .v { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 4px; }
     .tile .s { color: var(--muted); font-size: 12px; margin-top: 2px; }
@@ -29,8 +38,19 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
     .detail li { margin: 4px 0; }
     .cues { display: flex; flex-wrap: wrap; gap: 4px; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .level.REFLEX { background: var(--accent); color: white; }
+    .level.REFLEX { background: var(--accent); color: var(--accent-ink); }
+    .level.LEARNING { background: var(--surface-2); color: var(--muted); }
     .lessons td { white-space: normal; vertical-align: top; font-size: 13px; }
+    .editor { display: grid; gap: 8px; margin-top: 8px; max-width: 760px; }
+    .editor label { display: grid; gap: 4px; font-size: 13px; }
+    .editor input[type=text], .editor textarea, .editor select { font: inherit; padding: 6px 8px; border: 1px solid var(--line);
+      border-radius: 6px; background: var(--surface); color: inherit; }
+    .editor .step { display: grid; grid-template-columns: 28px 130px 1fr auto; gap: 6px; align-items: start; }
+    .editor .step .n { padding-top: 7px; color: var(--muted); text-align: right; }
+    .editor .step textarea { min-height: 36px; resize: vertical; }
+    .editor .tools { display: flex; gap: 2px; }
+    .editor .tools button { padding: 4px 7px; }
+    .editor .checks { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
   `],
   template: `
     <div class="page">
@@ -40,8 +60,8 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
           <p class="muted lead">
             What the AI specialist has learned from resolved tickets. Each fix becomes a lesson once it is confirmed or
             holds for {{ o()?.settings?.holdDays ?? 7 }} days. Fixes for the same problem become a playbook, which earns
-            trust from its record. <b>Shadow mode:</b> the AI records which playbook it would use, but still runs its full
-            search, so you can see how often it would have been right.
+            trust from its record: Assisted playbooks guide the search, Reflex playbooks are applied directly. You can
+            edit a playbook's steps, and who does each one, if the learned version is wrong.
           </p>
         </div>
         <div class="actions">
@@ -67,7 +87,8 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
           <div class="tile">
             <div class="k">Lessons</div>
             <div class="v">{{ o.stats.lessons }}</div>
-            <div class="s">{{ o.stats.confirmed }} confirmed · {{ o.stats.held }} held · {{ o.stats.reopened }} failed · {{ o.stats.pending }} waiting</div>
+            <div class="s">{{ o.stats.confirmed + o.stats.held }} worked · {{ o.stats.reopened }} failed · {{ o.stats.pending }} waiting
+              @if (o.stats.learnedFromColleagues) { · {{ o.stats.learnedFromColleagues }} from colleagues }</div>
           </div>
           <div class="tile">
             <div class="k">Playbooks</div>
@@ -78,46 +99,31 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
           <div class="tile">
             <div class="k">Solved with a playbook</div>
             <div class="v">{{ o.acted.runs }}</div>
-            <div class="s">{{ o.acted.fellBack }} fell back to research ·
-              {{ o.acted.successRate === null ? 'none judged yet' : (o.acted.successRate | percent) + ' of ' + o.acted.judged + ' fixed' }}</div>
-          </div>
-          <div class="tile">
-            <div class="k">Spot checks</div>
-            <div class="v">{{ o.spot.checked }}</div>
-            <div class="s">{{ o.spot.agreed }} agreed · {{ o.spot.disagreed }} disagreed · {{ o.spot.inconclusive }} inconclusive
-              ({{ o.settings.spotCheckRate | percent }} of Reflex runs)</div>
-          </div>
-          <div class="tile">
-            <div class="k">Tickets recognised</div>
-            <div class="v">{{ o.shadow.wouldUse }}</div>
-            <div class="s">of {{ o.shadow.recognitions }} checked; {{ o.shadow.wouldReflex }} at Reflex</div>
+            <div class="s">{{ o.acted.successRate === null ? 'None judged yet' : (o.acted.successRate | percent) + ' of ' + o.acted.judged + ' held' }}
+              · {{ o.acted.fellBack }} fell back</div>
           </div>
           <div class="tile">
             <div class="k">Recognition right</div>
             <div class="v">{{ o.shadow.agreement === null ? '–' : (o.shadow.agreement | percent) }}</div>
-            <div class="s">{{ o.shadow.agreed }} of {{ o.shadow.judged }} recognised tickets were fixed by that playbook</div>
+            <div class="s">{{ o.shadow.agreed }} of {{ o.shadow.judged }} judged · {{ o.shadow.wouldUse }} of {{ o.shadow.recognitions }} tickets recognised</div>
           </div>
           <div class="tile">
-            <div class="k">Learned from colleagues</div>
-            <div class="v">{{ o.stats.learnedFromColleagues }}</div>
-            <div class="s">fixes by staff after the AI handed off</div>
+            <div class="k">Spot checks</div>
+            <div class="v">{{ o.spot.checked }}</div>
+            <div class="s">{{ o.spot.agreed }} agreed · {{ o.spot.disagreed }} disagreed · {{ o.spot.inconclusive }} inconclusive</div>
           </div>
         </div>
-        <p class="muted small">
-          {{ o.settings.act
-            ? 'Playbooks are in use: a Reflex match applies the playbook with no search and no model call; an Assisted match searches without query rewriting, plans from the playbook and skips research loops.'
-            : 'Shadow mode: recognition is recorded, and every ticket runs the full pipeline.' }}
-          Reflex approval is <b>{{ o.settings.reflexRequiresApproval ? 'on' : 'off' }}</b>:
-          {{ o.settings.reflexRequiresApproval
-            ? 'a playbook that qualifies waits for a person to approve it.'
-            : 'a playbook reaches Reflex as soon as its record qualifies.' }}
-          Assisted needs {{ o.settings.assistedMinSuccesses }} fixes at {{ o.settings.assistedMinRate | percent }};
-          Reflex needs {{ o.settings.reflexMinSuccesses }} at {{ o.settings.reflexMinRate | percent }}.
+        <div class="mode-line small">
+          <span class="tag" [class.ok]="o.settings.act" [class.plain]="!o.settings.act">{{ o.settings.act ? 'Playbooks in use' : 'Shadow mode' }}</span>
+          <span>Assisted: {{ o.settings.assistedMinSuccesses }} fixes at {{ o.settings.assistedMinRate | percent }}</span>
+          <span>Reflex: {{ o.settings.reflexMinSuccesses }} at {{ o.settings.reflexMinRate | percent }}{{ o.settings.reflexRequiresApproval ? ', with approval' : '' }}</span>
+          <span>Spot checks: {{ o.settings.spotCheckRate | percent }} of Reflex runs</span>
           @if (o.lastRun; as r) {
-            Last consolidated {{ r.at | date: 'medium' }}: {{ r.counted }} lessons counted, {{ r.outdated }} outdated by changes,
-            {{ r.created }} new playbooks, {{ r.distilled }} rewritten.
+            <span class="muted" [title]="r.counted + ' lessons counted, ' + r.outdated + ' outdated by changes, ' + r.created + ' new playbooks, ' + r.distilled + ' rewritten'">
+              Consolidated {{ r.at | date: 'MMM d, h:mm a' }}</span>
           }
-        </p>
+          <a routerLink="/settings" class="muted">Change in Settings</a>
+        </div>
 
         <section class="card">
           @if (o.playbooks.length) {
@@ -131,7 +137,7 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
                 <tbody>
                   @for (p of o.playbooks; track p.id) {
                     <tr class="pick" [class.open]="openId() === p.id" (click)="toggle(p)">
-                      <td class="title"><span class="muted">{{ p.id }}</span> <b>{{ p.title }}</b>
+                      <td class="title"><span class="muted pid">{{ p.id }}</span><b>{{ p.title }}</b>
                         @if (p.summary) { <div class="muted small">{{ p.summary }}</div> }
                       </td>
                       <td>{{ p.category }}@if (p.product) { · {{ p.product }} }</td>
@@ -176,12 +182,55 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
                                 }
                               </div>
 
-                              <h3>Steps <span class="muted small">({{ d.playbook.distilledBy === 'model' ? 'written by the model from the fixes' : 'the latest fix, as written' }})</span></h3>
-                              <ol>
-                                @for (s of d.playbook.steps; track $index) {
-                                  <li>@if (s.type === 'USER') { <span class="tag plain">Requester</span> } @else if (s.type === 'STAFF') { <span class="tag plain">Staff</span> } {{ s.text }}</li>
-                                }
-                              </ol>
+                              <h3>Steps <span class="muted small">({{ stepsSource(d.playbook) }})</span></h3>
+                              @if (draft(); as dr) {
+                                <div class="editor">
+                                  <label>Title <input type="text" maxlength="120" [value]="dr.title" (input)="setDraft('title', $any($event.target).value)"></label>
+                                  <label>Summary <span class="muted">(the usual cause and fix, shown to the requester)</span>
+                                    <input type="text" maxlength="400" [value]="dr.summary" (input)="setDraft('summary', $any($event.target).value)"></label>
+                                  @for (s of dr.steps; track $index; let i = $index) {
+                                    <div class="step">
+                                      <span class="n">{{ i + 1 }}.</span>
+                                      <select [value]="s.type" (change)="setStep(i, 'type', $any($event.target).value)" [attr.aria-label]="'Who does step ' + (i + 1)">
+                                        <option value="USER">Requester</option>
+                                        <option value="STAFF">Staff</option>
+                                      </select>
+                                      <textarea maxlength="400" [value]="s.text" (input)="setStep(i, 'text', $any($event.target).value)" [attr.aria-label]="'Step ' + (i + 1)"></textarea>
+                                      <span class="tools">
+                                        <button type="button" class="btn" [disabled]="i === 0" (click)="moveStep(i, -1)" title="Move up" aria-label="Move up">↑</button>
+                                        <button type="button" class="btn" [disabled]="i === dr.steps.length - 1" (click)="moveStep(i, 1)" title="Move down" aria-label="Move down">↓</button>
+                                        <button type="button" class="btn" (click)="removeStep(i)" title="Remove" aria-label="Remove step">×</button>
+                                      </span>
+                                    </div>
+                                  }
+                                  <div><button type="button" class="btn" [disabled]="dr.steps.length >= 10" (click)="addStep()">Add a step</button></div>
+                                  @if (actionsFor(d.playbook).length) {
+                                    <div class="checks">Automated actions:
+                                      @for (a of actionsFor(d.playbook); track a.id) {
+                                        <label style="display: inline-flex; gap: 4px"><input type="checkbox" [checked]="dr.actions.includes(a.id)" (change)="toggleAction(a.id)">{{ a.label }}</label>
+                                      }
+                                    </div>
+                                  }
+                                  <p class="muted small" style="margin: 0">Requester steps go to the requester; staff steps go to a work note for the support team.
+                                    Leave out names and email addresses: playbooks are shown to everyone they match. After you save, consolidation keeps your version.</p>
+                                  <div class="actions">
+                                    <button type="button" class="btn primary" [disabled]="busy()" (click)="saveDraft(d.playbook)">Save</button>
+                                    <button type="button" class="btn" [disabled]="busy()" (click)="draft.set(null)">Cancel</button>
+                                  </div>
+                                </div>
+                              } @else {
+                                <ol>
+                                  @for (s of d.playbook.steps; track $index) {
+                                    <li>@if (s.type === 'USER') { <span class="tag plain">Requester</span> } @else { <span class="tag plain">Staff</span> } {{ s.text }}</li>
+                                  }
+                                </ol>
+                                <div class="actions" style="margin-top: 8px">
+                                  <button type="button" class="btn" [disabled]="busy()" (click)="startEdit(d.playbook)">Edit steps</button>
+                                  @if (d.playbook.editedBy) {
+                                    <button type="button" class="btn" [disabled]="busy()" (click)="resetEdit(d.playbook)">Reset to learned steps</button>
+                                  }
+                                </div>
+                              }
 
                               @if (d.playbook.actions.length) {
                                 <p class="small">Automated actions: @for (a of d.playbook.actions; track a) { <span class="tag plain">{{ a }}</span> }
@@ -293,6 +342,7 @@ export class PlaybooksPage implements OnDestroy {
   }
 
   async toggle(p: Playbook) {
+    this.draft.set(null);
     if (this.openId() === p.id) {
       this.openId.set(null);
       return;
@@ -310,6 +360,71 @@ export class PlaybooksPage implements OnDestroy {
     } catch (err) {
       this.error.set(errorMessage(err));
     }
+  }
+
+  readonly draft = signal<PlaybookEdit | null>(null);
+
+  stepsSource(p: Playbook) {
+    if (p.editedBy) return `edited by ${p.editedBy}${p.editedAt ? ' on ' + new Date(p.editedAt).toLocaleDateString() : ''}; consolidation keeps this version`;
+    return p.distilledBy === 'model' ? 'written by the model from the fixes' : 'the latest fix, as written';
+  }
+
+  actionsFor(p: Playbook) {
+    return ACTIONS[p.category] ?? [];
+  }
+
+  startEdit(p: Playbook) {
+    this.draft.set({
+      title: p.title,
+      summary: p.summary ?? '',
+      // A step whose doer isn't known came from resolution notes, so it starts as a staff step.
+      steps: p.steps.map(s => ({ type: s.type === 'USER' ? 'USER' : 'STAFF', text: s.text })),
+      actions: [...(p.actions ?? [])],
+    });
+  }
+
+  setDraft(field: 'title' | 'summary', value: string) {
+    this.draft.update(d => d && { ...d, [field]: value });
+  }
+
+  setStep(i: number, field: 'type' | 'text', value: string) {
+    this.draft.update(d => d && { ...d, steps: d.steps.map((s, j) => j === i ? { ...s, [field]: value } : s) });
+  }
+
+  moveStep(i: number, by: number) {
+    this.draft.update(d => {
+      if (!d) return d;
+      const steps = [...d.steps];
+      [steps[i], steps[i + by]] = [steps[i + by], steps[i]];
+      return { ...d, steps };
+    });
+  }
+
+  removeStep(i: number) {
+    this.draft.update(d => d && { ...d, steps: d.steps.filter((_, j) => j !== i) });
+  }
+
+  addStep() {
+    this.draft.update(d => d && { ...d, steps: [...d.steps, { type: 'USER', text: '' }] });
+  }
+
+  toggleAction(id: string) {
+    this.draft.update(d => d && { ...d, actions: d.actions.includes(id) ? d.actions.filter(a => a !== id) : [...d.actions, id] });
+  }
+
+  async saveDraft(p: Playbook) {
+    const d = this.draft();
+    if (!d) return;
+    const edit = { ...d, steps: d.steps.map(s => ({ ...s, text: s.text.trim() })).filter(s => s.text) };
+    await this.run(async () => {
+      await this.api.editPlaybook(p.id, edit);
+      this.draft.set(null);
+    }, `Saved your version of ${p.id}.`);
+  }
+
+  async resetEdit(p: Playbook) {
+    if (!confirm(`Drop your edits to "${p.title}"? The steps are written from the fixes again at the next consolidation.`)) return;
+    await this.run(() => this.api.resetPlaybookEdit(p.id), `Reset ${p.id}; consolidating to rewrite its steps.`);
   }
 
   levelLabel(p: Playbook) {

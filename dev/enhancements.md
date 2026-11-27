@@ -31,8 +31,8 @@ experience the way a person does, so repeat issues stop costing a full research 
 - **Done (step 4):** Reflex applies the playbook's learned actions and steps with no search, planning or critic;
   10% of Reflex runs are spot-checked against the full pipeline, and a disagreement holds the playbook at Assisted
   until a person approves it again.
-- **Open:** let staff edit a playbook's steps and who does each one. A small model mislabels requester steps as staff
-  steps, which sends them to a work note instead of the requester.
+- **Done:** staff can edit a playbook's steps, who does each one, and its actions; consolidation keeps a person's
+  version until it is reset. This fixes small-model labels that sent requester steps to a staff work note.
 - **Next (step 5):** evaluation metrics (fast-path rate, model calls per ticket, wrong-recognition rate, quality
   parity), a playbooks ablation, and a learning-curve replay.
 

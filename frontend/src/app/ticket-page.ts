@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnDestroy, computed, inject, input, signal, effect, untracked } from '@angular/core';
+import { Component, ElementRef, OnDestroy, computed, inject, input, signal, effect, untracked, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { marked } from 'marked';
@@ -16,98 +16,120 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
 @Component({
   selector: 'app-ticket-page',
   imports: [DatePipe, RouterLink, AgentPanel, JournalPanel, TracePanel],
+  styles: [`
+    .t-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin: 4px 0 16px; }
+    .t-title { min-width: 0; flex: 1 1 420px; }
+    .t-title h1 { font-size: 22px; margin: 6px 0 0; overflow-wrap: anywhere; }
+    .t-tags { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+    .t-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .t-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+    .t-layout.full { grid-template-columns: minmax(0, 1fr); }
+    .t-main > :first-child { margin-top: 0; }
+    .t-aside { position: sticky; top: 20px; }
+    .t-aside .card { margin-top: 0; }
+    .section-label { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 8px; }
+    .resolution-card { border-left: 3px solid var(--ok); }
+    .resolution-card .card-head { margin-bottom: 4px; }
+    .facts { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px 10px; margin: 0; font-size: 14px; }
+    .facts dt { color: var(--muted); font-size: 13px; }
+    .facts dd { margin: 0; overflow-wrap: anywhere; }
+    .access-box { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .close-box { border-left: 3px solid var(--accent); margin-top: 0; margin-bottom: 16px; }
+    .close-box h2 { margin-bottom: 4px; }
+    @media (max-width: 980px) {
+      .t-layout { grid-template-columns: minmax(0, 1fr); }
+      .t-aside { position: static; order: -1; }
+    }
+  `],
   template: `
-    <div class="page search" [class.trace-wide]="auth.staff() && tab() === 'trace'">
-      <p class="crumbs"><a routerLink="/tickets">{{ auth.staff() ? 'Tickets' : 'My tickets' }}</a> /</p>
+    <div class="page wide">
+      <p class="crumbs"><a routerLink="/tickets">{{ auth.staff() ? 'Tickets' : 'My tickets' }}</a> / {{ number() }}</p>
 
       @if (error(); as e) {
         <div class="notice bad" role="alert">{{ e }}</div>
       }
 
       @if (ticket(); as t) {
-        <section class="card ticket-head">
-          <div class="hit-head">
-            <h1 class="num">{{ t.number }}</h1>
-            <span class="tag">{{ labels[t.category] }}</span>
-            <span class="tag" [class.warn]="!done()">{{ stateLabels[t.state] }}</span>
-            @if (t.product) {
-              <span class="tag plain" title="Product or service">{{ t.product }}</span>
-            }
-            @if (t.location) {
-              <span class="tag plain" title="Location">{{ t.location }}</span>
-            }
-            @if (t.subCategory) {
-              <span class="tag plain" title="Sub-category">{{ t.subCategory }}</span>
-            }
-            @if (t.priority) {
-              <span class="tag" [class.warn]="t.priority === 'P1' || t.priority === 'P2'" title="Priority">{{ t.priority }} {{ priorityLabels[t.priority] }}</span>
-            }
-            @if (t.access?.restricted) {
-              <span class="tag warn" [title]="'Only the requester, the assignee and these groups can see this ticket or find it in search. ' + t.access.reasons.join('; ')">Restricted · {{ t.access.groups.join(', ') }}</span>
-            }
-            <span class="muted">Opened {{ t.openedAt | date: 'medium' }}{{ t.requester ? ' by ' + t.requester : '' }}</span>
-            @if (auth.staff()) {
-              <button type="button" class="link small" (click)="editAccess()">{{ accessOpen() ? 'Close' : 'Who can see this?' }}</button>
-            }
-          </div>
-          @if (accessOpen() && auth.staff()) {
-            <div class="card" style="margin: 10px 0; padding: 12px 14px">
-              <div class="row" style="gap: 16px; flex-wrap: wrap">
-                <label class="small"><input type="radio" name="acc" [checked]="!accessRestricted()" (change)="accessRestricted.set(false)" /> All support staff</label>
-                <label class="small"><input type="radio" name="acc" [checked]="accessRestricted()" (change)="accessRestricted.set(true)" /> Only the requester, the assignee and these groups:</label>
-              </div>
-              @if (accessRestricted()) {
-                <div class="chips" style="margin: 8px 0">
-                  @for (g of allGroups(); track g) {
-                    <button type="button" class="chip" [class.on]="accessGroups().includes(g)" (click)="toggleGroup(g)">{{ g }}</button>
-                  }
-                </div>
+        <header class="t-head">
+          <div class="t-title">
+            <div class="t-tags">
+              <span class="num muted">{{ t.number }}</span>
+              <span class="tag" [class.warn]="!done()" [class.ok]="t.state === 'RESOLVED'" [class.plain]="t.state === 'CLOSED'">{{ stateLabels[t.state] }}</span>
+              @if (t.priority) {
+                <span class="tag" [class.warn]="t.priority === 'P1' || t.priority === 'P2'" [class.plain]="t.priority === 'P3' || t.priority === 'P4'">{{ t.priority }} {{ priorityLabels[t.priority] }}</span>
               }
-              <p class="muted small" style="margin: 6px 0">Restricted tickets are left out of everyone else's ticket lists and searches, the AI specialist's included. Your choice overrides the automatic rules.</p>
-              <button type="button" class="btn" [disabled]="saving() || (accessRestricted() && !accessGroups().length)" (click)="saveAccess()">Save access</button>
+              @if (t.access?.restricted) {
+                <span class="tag warn" [title]="'Only the requester, the assignee and these groups can see this ticket or find it in search. ' + t.access.reasons.join('; ')">Restricted</span>
+              }
             </div>
-          }
-          <p class="muted small" style="margin: 4px 0 0">
-            {{ t.assignmentGroup ? 'Group: ' + t.assignmentGroup : 'No group yet' }} ·
-            Assigned to {{ assigneeName() }}
-            @if (auth.staff() && !done() && t.assignedTo !== auth.person()?.id) {
-              · <button type="button" class="link" (click)="takeIt()">Assign to me</button>
-            }
-          </p>
-          <h2 class="ticket-title">{{ t.shortDescription }}</h2>
-          @if (t.description) {
-            <p class="ticket-desc">{{ t.description }}</p>
-          }
-          @if (done()) {
-            <div class="resolution-box">
-              <b>Resolution</b>
-              <span class="muted"> · {{ t.resolvedAt | date: 'medium' }}{{ t.assignmentGroup ? ' · ' + t.assignmentGroup : '' }}</span>
-              <p>{{ t.resolution }}</p>
-              <div class="row">
-                <button type="button" class="link" (click)="reopen()">Reopen ticket</button>
-                @if (auth.staff()) {
-                  <button type="button" class="link" [disabled]="drafting()" (click)="draft()">
-                    {{ drafting() ? 'Drafting article…' : 'Draft a knowledge article from this fix' }}
-                  </button>
-                }
-              </div>
-            </div>
-          }
-        </section>
-
-        @if (auth.staff()) {
-          <div class="seg tabs" role="tablist" aria-label="Ticket views">
-            <button type="button" role="tab" [class.on]="tab() === 'work'" [attr.aria-selected]="tab() === 'work'" (click)="tab.set('work')">AI specialist &amp; activity</button>
-            <button type="button" role="tab" [class.on]="tab() === 'trace'" [attr.aria-selected]="tab() === 'trace'" (click)="tab.set('trace')">Execution trace</button>
+            <h1>{{ t.shortDescription }}</h1>
           </div>
-        }
-        @if (auth.staff() && tab() === 'trace') {
-          <app-trace-panel [number]="t.number" [refresh]="journalTick()" />
-        } @else {
-        <app-agent-panel [ticket]="t" [staff]="auth.staff()" [requester]="isRequester()" (changed)="reloadTicket()" />
-        <app-journal-panel [number]="t.number" [staff]="auth.staff()" [closed]="done()" [refresh]="journalTick()" (posted)="reloadTicket()" />
+          <div class="t-actions">
+            @if (done()) {
+              <button type="button" class="btn primary" (click)="reopen()">Reopen ticket</button>
+            }
+            @if (t.state !== 'CLOSED' || auth.staff()) {
+              <button type="button" class="btn" (click)="journal()?.pickFiles()">Attach files</button>
+            }
+            @if (isRequester() && t.state !== 'CLOSED') {
+              <button type="button" class="btn" (click)="closing.set(!closing())" [attr.aria-expanded]="closing()">Close ticket</button>
+            }
+            @if (auth.staff() && !done() && t.assignedTo !== auth.person()?.id) {
+              <button type="button" class="btn" (click)="takeIt()">Assign to me</button>
+            }
+          </div>
+        </header>
 
+        @if (closing()) {
+          <section class="card close-box">
+            <h2>Close this ticket?</h2>
+            <p class="muted small">Close it if you no longer need help. Tell the support team why, so they know it's sorted. You can reopen it later.</p>
+            <textarea #why class="plain" rows="2" maxlength="2000" placeholder="For example: it started working again after a restart"
+                      [value]="closeReason()" (input)="closeReason.set(why.value)"></textarea>
+            <div class="row" style="margin-top: 8px">
+              <button type="button" class="btn primary" [disabled]="saving()" (click)="closeTicket()">Close ticket</button>
+              <button type="button" class="btn" (click)="closing.set(false)">Cancel</button>
+            </div>
+          </section>
         }
+
+        <div class="t-layout" [class.full]="auth.staff() && tab() === 'trace'">
+          <div class="t-main">
+            <section class="card">
+              <h2 class="section-label">Description</h2>
+              <p class="ticket-desc">{{ t.description || 'No description.' }}</p>
+            </section>
+
+            @if (done() && t.resolution) {
+              <section class="card resolution-card">
+                <div class="card-head">
+                  <h2 class="section-label">Resolution</h2>
+                  <span class="muted small">{{ t.resolvedAt | date: 'medium' }}{{ t.assignmentGroup ? ' · ' + t.assignmentGroup : '' }}</span>
+                </div>
+                <p class="ticket-desc">{{ t.resolution }}</p>
+                <p class="muted small" style="margin: 10px 0 0">Not fixed? Use <b>Reopen ticket</b> at the top, and a person will pick it up.
+                  @if (auth.staff()) {
+                    · <button type="button" class="link" [disabled]="drafting()" (click)="draft()">{{ drafting() ? 'Drafting article…' : 'Draft a knowledge article from this fix' }}</button>
+                  }
+                </p>
+              </section>
+            } @else if (t.state === 'CLOSED') {
+              <div class="notice info">Closed {{ t.resolvedAt | date: 'medium' }} without a fix. The reason is in the activity below. Reopen it if you need help again.</div>
+            }
+
+            @if (auth.staff()) {
+              <div class="seg tabs" role="tablist" aria-label="Ticket views">
+                <button type="button" role="tab" [class.on]="tab() === 'work'" [attr.aria-selected]="tab() === 'work'" (click)="tab.set('work')">AI specialist &amp; activity</button>
+                <button type="button" role="tab" [class.on]="tab() === 'trace'" [attr.aria-selected]="tab() === 'trace'" (click)="tab.set('trace')">Execution trace</button>
+              </div>
+            }
+            @if (auth.staff() && tab() === 'trace') {
+              <app-trace-panel [number]="t.number" [refresh]="journalTick()" />
+            } @else {
+              <app-agent-panel [ticket]="t" [staff]="auth.staff()" [requester]="isRequester()" (changed)="reloadTicket()" />
+              <app-journal-panel [number]="t.number" [staff]="auth.staff()" [closed]="t.state === 'CLOSED'" [requester]="isRequester()"
+                                 [refresh]="journalTick()" (posted)="reloadTicket()" />
+            }
 
         @if (auth.staff() && tab() === 'work') {
         <section class="answer" aria-live="polite" aria-label="Suggested resolution">
@@ -341,6 +363,49 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
           </section>
         }
         }
+          </div>
+
+          @if (!(auth.staff() && tab() === 'trace')) {
+          <aside class="t-aside">
+            <section class="card">
+              <h2 class="section-label">Details</h2>
+              <dl class="facts">
+                <dt>State</dt><dd>{{ stateLabels[t.state] }}</dd>
+                <dt>Priority</dt><dd>{{ t.priority ? t.priority + ' ' + priorityLabels[t.priority] : '–' }}</dd>
+                <dt>Category</dt><dd>{{ labels[t.category] }}{{ t.subCategory ? ' › ' + t.subCategory : '' }}</dd>
+                @if (t.product) { <dt>Product</dt><dd>{{ t.product }}</dd> }
+                @if (t.location) { <dt>Location</dt><dd>{{ t.location }}</dd> }
+                <dt>Group</dt><dd>{{ t.assignmentGroup || '–' }}</dd>
+                <dt>Assigned to</dt><dd>{{ assigneeName() }}</dd>
+                <dt>Requester</dt><dd>{{ t.requester || '–' }}</dd>
+                <dt>Opened</dt><dd>{{ t.openedAt | date: 'MMM d, y, h:mm a' }}</dd>
+                @if (t.resolvedAt && done()) {
+                  <dt>{{ t.state === 'CLOSED' ? 'Closed' : 'Resolved' }}</dt><dd>{{ t.resolvedAt | date: 'MMM d, y, h:mm a' }}</dd>
+                }
+                <dt>Visibility</dt>
+                <dd>{{ t.access?.restricted ? 'Restricted to ' + t.access.groups.join(', ') : 'All support staff' }}
+                  @if (auth.staff()) { <button type="button" class="link small" (click)="editAccess()">{{ accessOpen() ? 'Close' : 'Change' }}</button> }
+                </dd>
+              </dl>
+              @if (accessOpen() && auth.staff()) {
+                <div class="access-box">
+                  <label class="small"><input type="radio" name="acc" [checked]="!accessRestricted()" (change)="accessRestricted.set(false)" /> All support staff</label>
+                  <label class="small"><input type="radio" name="acc" [checked]="accessRestricted()" (change)="accessRestricted.set(true)" /> Only the requester, the assignee and these groups:</label>
+                  @if (accessRestricted()) {
+                    <div class="chips" style="margin: 6px 0">
+                      @for (g of allGroups(); track g) {
+                        <button type="button" class="chip" [class.on]="accessGroups().includes(g)" (click)="toggleGroup(g)">{{ g }}</button>
+                      }
+                    </div>
+                  }
+                  <p class="muted small" style="margin: 6px 0">Restricted tickets are left out of everyone else's lists and searches, the AI specialist's included.</p>
+                  <button type="button" class="btn" [disabled]="saving() || (accessRestricted() && !accessGroups().length)" (click)="saveAccess()">Save access</button>
+                </div>
+              }
+            </section>
+          </aside>
+          }
+        </div>
       } @else if (!error()) {
         <p class="muted">Loading…</p>
       }
@@ -378,6 +443,10 @@ export class TicketPage implements OnDestroy {
   readonly group = signal('');
   readonly saving = signal(false);
   readonly accessOpen = signal(false);
+  /** The requester's "close this ticket" panel. */
+  readonly closing = signal(false);
+  readonly closeReason = signal('');
+  readonly journal = viewChild(JournalPanel);
   readonly accessRestricted = signal(false);
   readonly accessGroups = signal<string[]>([]);
   readonly allGroups = signal<string[]>([]);
@@ -578,6 +647,23 @@ export class TicketPage implements OnDestroy {
     try {
       this.ticket.set(await this.api.resolveTicket(t.number, this.notes().trim(), this.group().trim() || undefined));
       this.journalTick.update((n) => n + 1);
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async closeTicket() {
+    const t = this.ticket();
+    if (!t) return;
+    this.saving.set(true);
+    try {
+      this.ticket.set(await this.api.closeTicket(t.number, this.closeReason().trim()));
+      this.closing.set(false);
+      this.closeReason.set('');
+      this.journalTick.update((n) => n + 1);
+      this.error.set(null);
     } catch (err) {
       this.error.set(errorMessage(err));
     } finally {

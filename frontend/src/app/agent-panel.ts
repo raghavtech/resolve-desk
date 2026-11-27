@@ -97,7 +97,7 @@ const ROLE_LABELS: Record<AgentRole, string> = {
         @if (staff() && r.critique && r.plan) {
           <div class="cols">
             <div>
-              <h3 class="small-title muted">Plan from the explorer{{ r.revisions ? ' · best of ' + (r.revisions + 1) + ' attempts' : '' }}</h3>
+              <h3 class="small-title muted">{{ r.plan.source === 'playbook' ? 'Plan from playbook ' + r.playbook?.id : 'Plan from the explorer' }}{{ r.revisions ? ' · best of ' + (r.revisions + 1) + ' attempts' : '' }}</h3>
               @if (r.plan.interpretation) {
                 <p style="margin: 4px 0"><b>Interpretation:</b> {{ r.plan.interpretation }}</p>
               }
@@ -121,12 +121,14 @@ const ROLE_LABELS: Record<AgentRole, string> = {
               }
             </div>
             <div>
-              <h3 class="small-title muted">Critic</h3>
+              <h3 class="small-title muted">{{ r.plan.source === 'playbook' ? 'Trust (no critic on the Reflex path)' : 'Critic' }}</h3>
+              @if (r.plan.source !== 'playbook') {
               <div>
                 <span class="score">{{ r.critique.score }}</span><span class="muted"> / 5</span>
                 <span class="dots" aria-hidden="true">@for (i of [1, 2, 3, 4, 5]; track i) {<span [class.on]="i <= r.critique.score"></span>}</span>
                 <span class="muted small" style="margin-left: 8px">evidence allows {{ r.critique.evidenceCap }}{{ r.critique.llmScore !== null ? ', model said ' + r.critique.llmScore : ', model unavailable' }}</span>
               </div>
+              }
               <ul class="signals">
                 @for (s of r.critique.signals; track $index) {
                   <li><span [class.ok]="s.ok" [class.bad]="!s.ok">{{ s.ok ? '✓' : '✗' }}</span> <b>{{ s.name }}:</b> {{ s.detail }}{{ !s.ok && s.cap ? ' (caps at ' + s.cap + ')' : '' }}</li>

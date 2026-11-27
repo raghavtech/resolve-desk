@@ -15,7 +15,7 @@ import { Api, errorMessage } from './api';
       }
       @if (done()) {
         <div class="notice ok">Your password is set and your account is unlocked. You can sign in to your laptop and email again.</div>
-        <a routerLink="/inbox">Back to my account</a>
+        <a routerLink="/inbox">Back to inbox</a>
       } @else if (info(); as i) {
         @if (!i.mine) {
           <div class="notice bad">This link isn't for your account.</div>

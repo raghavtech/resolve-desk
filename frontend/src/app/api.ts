@@ -184,7 +184,10 @@ export interface InboxMessage {
   at: string;
   resetToken: string | null;
   ticket: string | null;
+  readAt: string | null;
 }
+
+export interface Attachment { id: string; name: string; size: number; contentType: string }
 
 export interface Triage {
   category: Category;
@@ -210,9 +213,10 @@ export interface JournalEntry {
   text: string;
   tag: string | null;
   at: string;
+  attachments: Attachment[] | null;
 }
 
-export type RunStatus = 'RUNNING' | 'AWAITING_APPROVAL' | 'AWAITING_REQUESTER' | 'RESOLVED' | 'HANDED_OFF' | 'FAILED' | 'CONTINUED';
+export type RunStatus = 'RUNNING' | 'AWAITING_APPROVAL' | 'AWAITING_REQUESTER' | 'RESOLVED' | 'HANDED_OFF' | 'FAILED' | 'CONTINUED' | 'CLOSED';
 export type ActionStatus = 'PENDING_APPROVAL' | 'VERIFIED' | 'UNVERIFIED' | 'FAILED' | 'SKIPPED' | 'BLOCKED' | 'REJECTED';
 export type AgentRole = 'RESOLVER' | 'EXPLORER' | 'CRITIC' | 'REMEDIATION';
 
@@ -327,6 +331,7 @@ export const RUN_STATUS_LABELS: Record<RunStatus, string> = {
   HANDED_OFF: 'Handed off to a person',
   FAILED: 'Failed',
   CONTINUED: 'Continued in a newer run',
+  CLOSED: 'Closed by the requester',
 };
 
 export interface TicketStats {
@@ -410,6 +415,9 @@ export interface Recognition {
 
 export interface PlaybookStep { type: 'USER' | 'STAFF' | 'STEP'; text: string }
 
+/** A person's version of a playbook. Consolidation won't rewrite it until it is reset. */
+export interface PlaybookEdit { title: string; summary: string; steps: { type: 'USER' | 'STAFF'; text: string }[]; actions: string[] }
+
 export interface Playbook {
   id: string;
   title: string;
@@ -425,6 +433,8 @@ export interface Playbook {
   approvedAt: string | null;
   /** Action ids the AI ran in at least half of its own successful fixes. */
   actions: string[];
+  editedBy: string | null;
+  editedAt: string | null;
   /** A spot check disagreed: held at Assisted until approved again. */
   reviewReason: string | null;
   reviewSince: string | null;
@@ -865,6 +875,12 @@ export class Api {
   inbox(all = false) {
     return firstValueFrom(this.http.get<InboxMessage[]>(`/api/me/inbox?all=${all}`));
   }
+  unreadMail() {
+    return firstValueFrom(this.http.get<{ count: number }>('/api/me/inbox/unread'));
+  }
+  markRead(id: string) {
+    return firstValueFrom(this.http.post<InboxMessage>(`/api/me/inbox/${encodeURIComponent(id)}/read`, null));
+  }
   resetLink(token: string) {
     return firstValueFrom(this.http.get<{ valid: boolean; used: boolean; expiresAt: string | null; mine: boolean }>(`/api/me/reset/${encodeURIComponent(token)}`));
   }
@@ -881,6 +897,20 @@ export class Api {
   }
   addJournal(number: string, text: string, kind: 'COMMENT' | 'WORK_NOTE') {
     return firstValueFrom(this.http.post<JournalEntry>(`/api/tickets/${encodeURIComponent(number)}/comments`, { text, kind }));
+  }
+  /** Files with an optional comment. */
+  attach(number: string, files: File[], text: string, kind: 'COMMENT' | 'WORK_NOTE') {
+    const form = new FormData();
+    files.forEach((f) => form.append('files', f, f.name));
+    if (text) form.append('text', text);
+    form.append('kind', kind);
+    return firstValueFrom(this.http.post<JournalEntry>(`/api/tickets/${encodeURIComponent(number)}/attachments`, form));
+  }
+  attachmentUrl(number: string, id: string) {
+    return `/api/tickets/${encodeURIComponent(number)}/attachments/${encodeURIComponent(id)}`;
+  }
+  closeTicket(number: string, comment: string) {
+    return firstValueFrom(this.http.post<Ticket>(`/api/tickets/${encodeURIComponent(number)}/close`, { comment }));
   }
   agentRun(number: string) {
     return firstValueFrom(this.http.get<{ busy: boolean; run: AgentRun | null; history?: number }>(`/api/tickets/${encodeURIComponent(number)}/agent`));
@@ -947,6 +977,12 @@ export class Api {
   }
   retirePlaybook(id: string) {
     return firstValueFrom(this.http.post<Playbook>(`/api/playbooks/${encodeURIComponent(id)}/retire`, null));
+  }
+  editPlaybook(id: string, edit: PlaybookEdit) {
+    return firstValueFrom(this.http.put<Playbook>(`/api/playbooks/${encodeURIComponent(id)}`, edit));
+  }
+  resetPlaybookEdit(id: string) {
+    return firstValueFrom(this.http.delete<Playbook>(`/api/playbooks/${encodeURIComponent(id)}/edit`));
   }
   reinstatePlaybook(id: string) {
     return firstValueFrom(this.http.post<Playbook>(`/api/playbooks/${encodeURIComponent(id)}/reinstate`, null));
@@ -1151,6 +1187,33 @@ export class AuthStore {
 }
 
 /** Polls server status for the whole app: quickly during an ingest, gently otherwise. */
+/** Unread mail for the sidebar badge, refreshed every 30 seconds while someone is signed in. */
+@Injectable({ providedIn: 'root' })
+export class MailStore {
+  private readonly api = inject(Api);
+  readonly unread = signal(0);
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  start() {
+    void this.refresh();
+    this.timer ??= setInterval(() => void this.refresh(), 30_000);
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.unread.set(0);
+  }
+
+  async refresh() {
+    try {
+      this.unread.set((await this.api.unreadMail()).count);
+    } catch {
+      // Signed out or the server is down; the badge just stays as it was.
+    }
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class StatusStore {
   private readonly api = inject(Api);
@@ -1164,7 +1227,6 @@ export class StatusStore {
 
   constructor() {
     void this.loop();
-    void this.loadSettings();
   }
 
   async loadSettings() {

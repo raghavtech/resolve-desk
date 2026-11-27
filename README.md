@@ -61,6 +61,8 @@ There is no separate database. A file's chunks and its record are written in one
 
 The **Service desk** page is a simple ticketing system for IT, HR and customer service (CSM). When someone files a ticket, the app searches past resolved incidents for the same problem and writes resolution steps from them. Each step cites the incident it came from. Recently resolved incidents rank higher, because an old fix may describe tools or policies that have since changed.
 
+**For the requester**, a ticket page has the actions at the top: **Reopen ticket** once it's resolved or closed, **Attach files**, and **Close ticket**, which closes it with a reason when they no longer need help. A ticket closed this way has no resolution, so it never becomes a searchable past incident. Requesters can comment on any ticket that isn't closed. A comment asking for an update ("any news?", "status?") gets an automatic status reply. Attachments (logs, screenshots, documents) are up to 10 MB each, 25 per ticket. They are stored under random ids outside the search index and are always served as downloads, only to people who can see the ticket. The last lines of a text log are passed to the AI specialist as context. Email arrives in the **Inbox**: subjects on the left, the open message on the right, with an unread count in the sidebar.
+
 To try it, open **Service desk** and click **Load sample tickets**. The sample covers 2021 to 2026, and in it newer fixes replace older ones: AnyConnect is replaced by GlobalProtect, the print server by PaperCut, ADP by Workday, and Duo by Okta Verify. The loader shifts the dates so the newest ticket is always two days old. You can also import your own JSON or CSV export. Columns are matched loosely, so ServiceNow names like `short_description`, `close_notes` and `resolved_at` work.
 
 ```
@@ -157,8 +159,9 @@ The AI specialist learns from resolved tickets instead of researching every repe
 - **Assisted path.** When an Assisted playbook matches and every gut-check passes, the search runs without the model's query rewrite and adds the playbook's title as a query. The explorer gets the playbook's steps as a strong hint, and research loops are skipped. On the sample data that's 3 model calls instead of 4 to 10. If the critic still scores the plan below the automatic level, the playbook didn't fit: the run says so and researches as usual, without the hint. The policy gate runs either way. **Settings > Playbooks > Use playbooks** turns playbooks off, which leaves recognition in shadow mode: recorded only.
 - **Reflex path.** A Reflex match skips search, planning and the critic: the playbook's actions and steps become the plan, with no model call after triage. Actions come only from the AI's own verified fixes (those run in at least half of them), and the policy gate still decides each one. A staff step that an action already does is left out. The playbook's record stands in for the critic's score, at the automatic level.
 - **Spot checks.** A share of Reflex runs (10% by default, **Spot-check share**) then run the full pipeline without touching the ticket and compare: the same actions, a source in common, and at least 30% of step words shared. The extra model calls are counted separately from the run's own. A playbook whose spot check disagrees gets a work note on the ticket, a **Needs review** tag, and is held at Assisted until someone approves it again. A spot check where the full pipeline finds no confident plan is inconclusive and changes nothing.
+- **Editing.** Staff can edit a playbook's title, summary, steps, who does each step, and its automated actions with **Edit steps** on the Playbooks page. A small model sometimes labels self-service steps as staff steps, which sends them to a work note instead of the requester; editing fixes that. After an edit, consolidation keeps updating the record but never rewrites the edited steps or actions. **Reset to learned steps** hands them back to the model. A step with personal details, such as a name or phone number, is refused, because playbooks are shown to every requester they match.
 
-API: `GET /api/playbooks`, `GET /api/playbooks/{id}`, `POST /api/playbooks/consolidate`, `POST /api/playbooks/learn-history`, `POST|DELETE /api/playbooks/{id}/approve`, `POST /api/playbooks/{id}/retire`, `POST /api/playbooks/{id}/reinstate`, `DELETE /api/playbooks` (admin).
+API: `GET /api/playbooks`, `GET /api/playbooks/{id}`, `POST /api/playbooks/consolidate`, `POST /api/playbooks/learn-history`, `PUT /api/playbooks/{id}`, `DELETE /api/playbooks/{id}/edit`, `POST|DELETE /api/playbooks/{id}/approve`, `POST /api/playbooks/{id}/retire`, `POST /api/playbooks/{id}/reinstate`, `DELETE /api/playbooks` (admin).
 
 ## Knowledge base
 
@@ -223,7 +226,7 @@ Each run has its own trace, approvals are added to the run they belong to, and e
 2. On **Directory**, click **Simulate lockout** for Oliver Brown.
 3. Sign in as **oliver.brown** and file "Locked out after too many password attempts".
 4. Watch the AI specialist panel on the ticket.
-5. Open **My account** to find the reset link.
+5. Open **Inbox** to find the reset link.
 6. Sign back in as priya.raman and open the **Dashboard**: new, in-progress and resolved counts, opened vs resolved per day, open tickets by category and priority, and the AI specialist's outcomes and critic scores.
 
 On llama3.2:3b a run takes 15 to 30 seconds, plus about 15 seconds for each research loop. **Install the reranker** (Settings > Reranking): without it, relevance isn't calibrated, and the critic caps its confidence accordingly.
