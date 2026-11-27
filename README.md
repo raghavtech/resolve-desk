@@ -145,6 +145,18 @@ Masking hides details; restriction hides the whole case. A sensitive HR ticket, 
 
 API: `POST /api/tickets/{number}/access` (`{"restricted": true, "groups": ["HR Operations"]}`), `GET/PUT /api/privacy/access`, `POST /api/privacy/access/apply`.
 
+## Playbooks: learning from experience
+
+The AI specialist learns from resolved tickets instead of researching every repeat issue from scratch.
+
+- **Lessons.** Every resolved ticket becomes a lesson: the PII-masked problem, the fix, its sources, and a verdict. A fix is *confirmed* when the requester says it worked, *held* when nobody reopens it within the hold window (7 days), and *failed* when it's reopened or the requester says the steps didn't help. When a person resolves a ticket the AI handed off, the AI learns from that colleague. Restricted tickets never become lessons. **Learn from past tickets** imports the existing history.
+- **Playbooks.** Consolidation groups lessons about the same problem by their problem embeddings (cosine similarity of 0.75 or more, calibrated on the sample data with nomic-embed-text) and writes each group's title and steps with one model call. It runs after every 5 new lessons, or with **Consolidate now**.
+- **Trust levels.** Learning (fewer than 3 fixes), Assisted (3 or more at 80%), Reflex (10 or more at 90%, at most 10% reopened). Reflex can require a person's approval: **Settings > Playbooks > Reflex needs approval**, off by default. Two failures in a row cost a level, and so do 90 days unused.
+- **Unlearning.** Lessons from before a change event that applies to them stop counting. A playbook built on them is suspended until it's relearned from fixes after the change.
+- **Shadow recognition.** Each time the AI picks up a ticket, it matches the ticket's stored embedding against the playbooks of its category. That costs no model call. It then runs gut-checks: familiar enough, a clear winner over the next playbook, no words that point to a neighbouring playbook, and no earlier failure for this requester. The run records which path it would take: Reflex, Assisted or the full pipeline. For now it still runs the full pipeline. The Playbooks page shows how often the recognised playbook matched the fix that worked.
+
+API: `GET /api/playbooks`, `GET /api/playbooks/{id}`, `POST /api/playbooks/consolidate`, `POST /api/playbooks/learn-history`, `POST|DELETE /api/playbooks/{id}/approve`, `POST /api/playbooks/{id}/retire`, `POST /api/playbooks/{id}/reinstate`, `DELETE /api/playbooks` (admin).
+
 ## Knowledge base
 
 The **Knowledge** page holds the company's documented fixes for specific issues. Each article has a title, symptoms, an optional cause, numbered steps, keywords, and optionally a product, location and valid-to date. Articles move through **Draft → In review → Published → Retired**. **Search uses an article only while it is published, active and within its valid-to date.** The valid-to date is checked on every search, so an article expires without anyone touching it.

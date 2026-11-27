@@ -77,6 +77,15 @@ const ROLE_LABELS: Record<AgentRole, string> = {
       }
 
       @if (run(); as r) {
+        @if (staff() && r.recognition; as g) {
+          <p class="small" style="margin: 10px 0 0">
+            <span class="tag" [class.ok]="g.path !== 'SLOW'" [class.plain]="g.path === 'SLOW'">{{ g.path === 'REFLEX' ? 'Would use Reflex' : g.path === 'ASSISTED' ? 'Would use Assisted' : 'Full pipeline' }}</span>
+            @if (g.playbookId) {
+              <a routerLink="/playbooks">{{ g.playbookId }}</a> {{ g.title }} <span class="muted">({{ g.similarity }} similar)</span>
+            }
+            <span class="muted">· {{ g.reason }}{{ g.shadow ? ' Shadow mode: the full pipeline ran anyway.' : '' }}</span>
+          </p>
+        }
         @if (staff() && r.critique && r.plan) {
           <div class="cols">
             <div>

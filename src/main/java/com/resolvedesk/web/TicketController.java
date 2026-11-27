@@ -56,6 +56,7 @@ public class TicketController {
     private final com.resolvedesk.agent.AgentTraceStore traces;
     private final Directory directory;
     private final SettingsService settings;
+    private final com.resolvedesk.experience.ExperienceService experience;
     private final ExecutorService pool = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "resolve");
         t.setDaemon(true);
@@ -64,8 +65,10 @@ public class TicketController {
 
     public TicketController(IncidentIndex index, TicketService tickets, IncidentSearchService search, ResolutionService resolution,
                             TriageService triage, TicketJournal journal, ResolverAgent agent, AgentRunStore runs,
-                            com.resolvedesk.agent.AgentTraceStore traces, Directory directory, SettingsService settings) {
+                            com.resolvedesk.agent.AgentTraceStore traces, Directory directory, SettingsService settings,
+                            com.resolvedesk.experience.ExperienceService experience) {
         this.traces = traces;
+        this.experience = experience;
         this.index = index;
         this.tickets = tickets;
         this.search = search;
@@ -157,6 +160,11 @@ public class TicketController {
         journal.add(number, TicketJournal.Kind.COMMENT, me.id(), me.name(), me.role().name(),
                 "Resolved:\n" + req.resolution().trim(), "resolution");
         notifyRequester(t, "Resolved: " + t.shortDescription(), me.name() + " resolved your ticket:\n\n" + req.resolution().trim());
+        try {
+            experience.resolved(number, false);
+        } catch (RuntimeException e) {
+            // Experience is a side record; resolving must not fail because of it.
+        }
         return t;
     }
 
@@ -165,6 +173,7 @@ public class TicketController {
         Person me = CurrentUser.get();
         Ticket before = visible(number);
         Ticket t = tickets.reopen(number);
+        experience.reopened(number);
         journal.add(number, TicketJournal.Kind.WORK_NOTE, me.id(), me.name(), me.role().name(), "Reopened by " + me.name() + ".", "reopen");
         if (Directory.AI_ID.equals(before.assignedTo())) {
             agent.reopened(t, me);

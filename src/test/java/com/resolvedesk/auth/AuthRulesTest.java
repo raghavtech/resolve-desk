@@ -45,6 +45,10 @@ class AuthRulesTest {
         assertThat(AuthFilter.required("GET", "/api/changes")).isEqualTo(Person.Role.AGENT);
         assertThat(AuthFilter.required("POST", "/api/changes")).isEqualTo(Person.Role.ADMIN);
         assertThat(AuthFilter.required("DELETE", "/api/changes/x")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("GET", "/api/playbooks")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("POST", "/api/playbooks/PB0001/approve")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("DELETE", "/api/playbooks/PB0001/approve")).isEqualTo(Person.Role.AGENT);
+        assertThat(AuthFilter.required("DELETE", "/api/playbooks")).isEqualTo(Person.Role.ADMIN);
         assertThat(AuthFilter.required("GET", "/api/eval/reports/latest")).isEqualTo(Person.Role.ADMIN);
     }
 

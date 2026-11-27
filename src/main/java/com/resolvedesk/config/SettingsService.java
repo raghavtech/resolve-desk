@@ -81,6 +81,9 @@ public class SettingsService {
         if (s.agent.approvalMinScore > s.agent.autoMinScore) {
             throw new IllegalArgumentException("The approval score can't be higher than the automatic action score.");
         }
+        if (s.playbooks.assistedMinSuccesses > s.playbooks.reflexMinSuccesses) {
+            throw new IllegalArgumentException("Reflex can't need fewer successes than Assisted.");
+        }
         if (!s.privacy.employeeIdPattern.isBlank()) {
             com.resolvedesk.privacy.PiiRedactor.check("Employee ID format", s.privacy.employeeIdPattern);
         }

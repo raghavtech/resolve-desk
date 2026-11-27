@@ -16,6 +16,23 @@ Then record whether the ticket stays resolved or gets reopened. That gives each 
 - Effect: a five-year-old fix that keeps working stays high, and a recent fix that keeps getting reopened drops.
 - Builds on: `TicketService.resolve`, `reopen`, and the citation list in the `done` event.
 
+### Playbooks: learning from experience (in progress)
+
+Design doc: "ResolveDesk design: Playbooks, an AI specialist that learns from experience". The AI specialist builds
+experience the way a person does, so repeat issues stop costing a full research pipeline.
+
+- **Done (steps 1 and 2):** the experience log with verdicts (confirmed, held, reopened, learned from a colleague);
+  consolidation into playbooks with model-written steps; trust levels (Learning, Assisted, Reflex) with optional Reflex
+  approval, off by default; unlearning on change events, repeated failures and disuse; shadow-mode recognition with
+  gut-checks, recorded on every run; and a Playbooks page. See "Playbooks" in the README.
+- **Next (step 3):** Assisted mode acts: skip query rewriting and research loops when an Assisted playbook matches.
+- **Then (step 4):** Reflex: the fast path skips search and the critic; 10% spot checks run the full pipeline in the
+  background and demote playbooks that disagree.
+- **Then (step 5):** evaluation metrics (fast-path rate, model calls per ticket, wrong-recognition rate, quality
+  parity), a playbooks ablation, and a learning-curve replay.
+
+This also covers most of the resolution feedback loop above: lessons carry each fix's sources and verdict.
+
 ### Evaluation harness (done)
 
 Implemented in `com.resolvedesk.eval`. See "Evaluation harness" in the README. Not done yet: evaluating against your own

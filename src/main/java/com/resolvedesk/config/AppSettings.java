@@ -29,6 +29,7 @@ public class AppSettings {
     @Valid @NotNull public Agent agent = new Agent();
     @Valid @NotNull public Privacy privacy = new Privacy();
     @Valid @NotNull public Access access = new Access();
+    @Valid @NotNull public Playbooks playbooks = new Playbooks();
 
     public enum RetrievalMode { HYBRID, VECTOR, KEYWORD }
     public enum FusionMethod { RRF, WEIGHTED }
@@ -115,6 +116,36 @@ public class AppSettings {
         @NotNull public List<String> contextWords = new ArrayList<>();
         public boolean caseSensitive = false;
         public boolean enabled = true;
+    }
+
+    /**
+     * Experience: every resolved ticket is a lesson with a verdict, and lessons about the same problem are condensed
+     * into playbooks that earn trust from their track record (Learning, Assisted, Reflex).
+     */
+    public static class Playbooks {
+        /** Record lessons, build playbooks and recognise tickets against them. */
+        public boolean enabled = true;
+        /** A resolution not reopened within this many days counts as a fix that held. */
+        @Min(1) @Max(90) public int holdDays = 7;
+        /** Cosine similarity of problem embeddings from which two tickets count as the same problem. */
+        @DecimalMin("0.5") @DecimalMax("0.99") public double similarity = 0.75;
+        /** How much closer the best playbook must be than the runner-up before the AI trusts its recognition. */
+        @DecimalMin("0") @DecimalMax("0.5") public double margin = 0.03;
+        /** Successful lessons needed before a group of them becomes a playbook. */
+        @Min(1) @Max(20) public int minLessons = 2;
+        @Min(1) @Max(1000) public int assistedMinSuccesses = 3;
+        @DecimalMin("0") @DecimalMax("1") public double assistedMinRate = 0.8;
+        @Min(1) @Max(1000) public int reflexMinSuccesses = 10;
+        @DecimalMin("0") @DecimalMax("1") public double reflexMinRate = 0.9;
+        @DecimalMin("0") @DecimalMax("1") public double reflexMaxReopenRate = 0.1;
+        /** Off: a playbook reaches Reflex as soon as its record qualifies. On: a person approves it first. */
+        public boolean reflexRequiresApproval = false;
+        /** Consolidate automatically after this many new lessons. */
+        @Min(1) @Max(1000) public int consolidateEvery = 5;
+        /** A playbook unused for this long drops a level, the way skills fade. */
+        @Min(7) @Max(3650) public int fadeDays = 90;
+        /** The model writes each playbook's title and steps; off, they come from the latest fix as written. */
+        public boolean distillWithModel = true;
     }
 
     /** The AI specialist: explorer, critic and remediation, run by the resolver. */

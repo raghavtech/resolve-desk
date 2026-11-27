@@ -51,6 +51,7 @@ class AgentTest {
     Directory directory;
     AgentRunStore runs;
     AgentTraceStore traces;
+    com.resolvedesk.experience.ExperienceService experience;
     ResolverAgent agent;
     KnowledgeService knowledge;
 
@@ -129,7 +130,9 @@ class AgentTest {
         ResolutionService resolution = new ResolutionService(settings, search, ollama, reranker);
         agent = new ResolverAgent(settings, index, tickets, journal, directory, resolution,
                 new TriageService(settings, search, ollama), new Explorer(ollama), new Critic(ollama),
-                new Policy(directory), new Remediation(directory), runs, traces);
+                new Policy(directory), new Remediation(directory), runs, traces,
+                experience = new com.resolvedesk.experience.ExperienceService(settings, index, runs,
+                        new PiiRedactor(directory), new ChangeService(settings, index, kb), ollama));
 
         Instant old = Instant.now().minus(Duration.ofDays(20));
         index.upsert(List.of(new Ticket("INC0000001", Ticket.Category.IT, Ticket.State.RESOLVED,
@@ -347,6 +350,26 @@ class AgentTest {
         AgentRun done = agent.confirm(t.number(), true, directory.get(MAYA));
         assertThat(done.status).isEqualTo(AgentRun.Status.RESOLVED);
         assertThat(index.get(t.number()).state()).isEqualTo(Ticket.State.RESOLVED);
+
+        // Shadow mode looked for a playbook first, and the confirmed fix is now a lesson.
+        assertThat(run.recognition).isNotNull();
+        assertThat(run.recognition.shadow()).isTrue();
+        assertThat(run.steps).extracting(AgentRun.Step::title).anyMatch(title -> title.contains("(shadow)"));
+        com.resolvedesk.experience.ExperienceService.Stats stats = experience.overview().stats();
+        assertThat(stats.confirmed()).isEqualTo(1);
+        assertThat(stats.byAi()).isEqualTo(1);
+    }
+
+    @Test
+    void stepsThatDidNotHelpAreAFailedLesson() {
+        Ticket t = file(MAYA, "Forgot my password", "I forgot my network password.");
+        ollama.plan = """
+                {"interpretation": "Forgotten password", "summary": "You can reset it yourself.", "steps": [
+                  {"type": "user", "text": "Open login.acme.example and choose Forgot password.", "cites": ["%s"]}]}"""
+                .formatted(articleNumber);
+        agent.process(t.number(), "new ticket");
+        agent.confirm(t.number(), false, directory.get(MAYA));
+        assertThat(experience.overview().stats().reopened()).isEqualTo(1);
     }
 
     @Test

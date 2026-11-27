@@ -57,6 +57,9 @@ public class AuthFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/dashboard")) {
             return Person.Role.AGENT;
         }
+        if (path.startsWith("/api/playbooks")) {
+            return method.equals("DELETE") && path.equals("/api/playbooks") ? Person.Role.ADMIN : Person.Role.AGENT;
+        }
         if (path.startsWith("/api/changes")) {
             return method.equals("GET") ? Person.Role.AGENT : Person.Role.ADMIN;
         }

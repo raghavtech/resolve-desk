@@ -62,6 +62,7 @@ public class ResolverAgent {
     private final Remediation remediation;
     private final AgentRunStore runs;
     private final AgentTraceStore traces;
+    private final com.resolvedesk.experience.ExperienceService experience;
     /** The trace of the run this thread is working on, so helpers can add to it without passing it around. */
     private final ThreadLocal<Tracer> current = new ThreadLocal<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
@@ -75,7 +76,7 @@ public class ResolverAgent {
     public ResolverAgent(SettingsService settings, IncidentIndex index, TicketService tickets, TicketJournal journal,
                          Directory directory, ResolutionService resolution, TriageService triage, Explorer explorer,
                          Critic critic, Policy policy, Remediation remediation, AgentRunStore runs,
-                         AgentTraceStore traces) {
+                         AgentTraceStore traces, com.resolvedesk.experience.ExperienceService experience) {
         this.settings = settings;
         this.index = index;
         this.tickets = tickets;
@@ -89,6 +90,7 @@ public class ResolverAgent {
         this.remediation = remediation;
         this.runs = runs;
         this.traces = traces;
+        this.experience = experience;
     }
 
     private Tracer tracer() {
@@ -214,6 +216,8 @@ public class ResolverAgent {
                     directory.members(group).stream().map(Person::name).toList()));
             step(run, AgentRun.Role.RESOLVER, "Routed to " + group, "Assigned to the AI specialist in " + group
                     + ". If it can't resolve the ticket, one of the group's people takes over.", 0);
+
+            recognise(run, t);
 
             String conversation = conversation(number);
             started = System.currentTimeMillis();
@@ -475,8 +479,10 @@ public class ResolverAgent {
             comment(t, "Thanks for confirming. I've resolved the ticket. If the problem comes back, reopen it and a "
                     + "person from the support team will pick it up.", "resolution");
             save(run);
+            learn(() -> experience.resolved(number, true));
         } else {
             step(run, AgentRun.Role.RESOLVER, "Requester says it isn't fixed", by.name(), 0);
+            learn(() -> experience.notFixed(number));
             handOff(run, t, "The requester says the suggested steps didn't fix it.");
         }
         return run;
@@ -524,6 +530,44 @@ public class ResolverAgent {
 
     // ---- Steps of the flow ----
 
+    /**
+     * Shadow mode: checks whether the ticket matches a learned playbook and records which path the AI would take.
+     * It changes nothing about this run; the evidence shows how often recognition would have been right.
+     */
+    private void recognise(AgentRun run, Ticket t) {
+        if (experience == null) {
+            return;
+        }
+        long started = System.currentTimeMillis();
+        try {
+            com.resolvedesk.experience.Recognition r = experience.recognise(t);
+            if (r == null) {
+                return;
+            }
+            run.recognition = r;
+            tracer().stage("RECOGNITION");
+            tracer().decision(r.headline(), r.reason(), Tracer.map("recognition", r));
+            StringBuilder detail = new StringBuilder(r.reason());
+            r.checks().forEach(c -> detail.append(c.ok() ? " ✓ " : " ✗ ").append(c.name()).append(": ").append(c.detail()));
+            detail.append(" Shadow mode: the full pipeline runs anyway.");
+            step(run, AgentRun.Role.RESOLVER, r.headline(), detail.toString(), System.currentTimeMillis() - started);
+        } catch (RuntimeException e) {
+            log.warn("Recognition failed on {}", t.number(), e);
+        }
+    }
+
+    /** Recording experience must never break the ticket's own flow. */
+    private void learn(Runnable r) {
+        if (experience == null) {
+            return;
+        }
+        try {
+            r.run();
+        } catch (RuntimeException e) {
+            log.warn("Couldn't record a lesson", e);
+        }
+    }
+
     private void execute(AgentRun run, Ticket t, AgentRun.ActionRecord rec, Action a, String by, AppSettings.Agent cfg) {
         long started = System.currentTimeMillis();
         Remediation.Result res = remediation.run(a, t, by, Duration.ofMinutes(cfg.resetLinkMinutes));
@@ -568,6 +612,8 @@ public class ResolverAgent {
             }
             step(run, AgentRun.Role.RESOLVER, "Resolved the ticket", "The requester can reopen it if the problem returns.", 0);
             outcome(run, "Verified actions fixed it, so the ticket is resolved.");
+            save(run);
+            learn(() -> experience.resolved(t.number(), false));
         } else {
             run.status = AgentRun.Status.AWAITING_REQUESTER;
             comment(t, reply(run, t, false), "steps");

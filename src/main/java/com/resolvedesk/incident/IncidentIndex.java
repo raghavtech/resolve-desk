@@ -130,6 +130,28 @@ public class IncidentIndex extends LuceneStore {
     }
 
     /**
+     * The stored problem embedding of a ticket, or null. Tickets are embedded when saved, so comparing two of them
+     * costs no model call.
+     */
+    public float[] vector(String number) {
+        return withSearcher(null, s -> {
+            ScoreDoc[] hits = s.search(new TermQuery(new Term(NUMBER, number)), 1).scoreDocs;
+            if (hits.length == 0) {
+                return null;
+            }
+            int doc = hits[0].doc;
+            for (org.apache.lucene.index.LeafReaderContext ctx : s.getIndexReader().leaves()) {
+                int local = doc - ctx.docBase;
+                if (local >= 0 && local < ctx.reader().maxDoc()) {
+                    org.apache.lucene.index.FloatVectorValues v = ctx.reader().getFloatVectorValues(VECTOR);
+                    return v != null && v.advance(local) == local ? v.vectorValue().clone() : null;
+                }
+            }
+            return null;
+        });
+    }
+
+    /**
      * Null fields match everything. A null viewer sees every ticket, for internal jobs such as dashboard counts;
      * anything shown to a person passes theirs.
      */

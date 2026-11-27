@@ -260,6 +260,7 @@ export interface AgentRun {
   }[];
   steps: { role: AgentRole; title: string; detail?: string; at: string; millis?: number }[];
   handoff: { group: string; assigneeId: string | null; assigneeName: string | null; reason: string } | null;
+  recognition: Recognition | null;
   awaitingReply: boolean;
   error: string | null;
 }
@@ -384,6 +385,98 @@ export interface PrivacyConfig {
 
 export interface PiiBuiltIn { key: keyof PrivacyConfig; label: string; placeholder: string; description: string; example: string }
 export interface PiiFinding { kind: string; placeholder: string; start: number; end: number; value: string }
+
+export type PlaybookLevel = 'LEARNING' | 'ASSISTED' | 'REFLEX';
+export type RecognitionPath = 'REFLEX' | 'ASSISTED' | 'SLOW';
+
+export interface Recognition {
+  playbookId: string | null;
+  title: string | null;
+  level: PlaybookLevel | null;
+  similarity: number;
+  margin: number;
+  runnerUp: string | null;
+  checks: { name: string; ok: boolean; detail: string }[];
+  path: RecognitionPath;
+  reason: string;
+  shadow: boolean;
+  at: string;
+}
+
+export interface PlaybookStep { type: 'USER' | 'STAFF' | 'STEP'; text: string }
+
+export interface Playbook {
+  id: string;
+  title: string;
+  summary: string | null;
+  category: string;
+  product: string | null;
+  level: PlaybookLevel;
+  readyForReflex: boolean;
+  levelReason: string | null;
+  status: 'ACTIVE' | 'SUSPENDED' | 'RETIRED';
+  statusReason: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  radius: number;
+  cues: string[];
+  neighbour: { id: string; title: string; similarity: number; terms: string[] } | null;
+  steps: PlaybookStep[];
+  sources: string[];
+  lessonIds: string[];
+  distilledBy: string | null;
+  successes: number;
+  failures: number;
+  confirmed: number;
+  lastUsed: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Lesson {
+  id: string;
+  ticket: string;
+  category: string;
+  subCategory: string | null;
+  product: string | null;
+  problem: string;
+  resolution: string | null;
+  steps: PlaybookStep[];
+  sources: string[];
+  by: 'AI' | 'STAFF';
+  afterHandoff: boolean;
+  fromHistory: boolean;
+  verdict: 'PENDING' | 'CONFIRMED' | 'HELD' | 'REOPENED';
+  resolvedAt: string;
+  verdictAt: string | null;
+  recognised: string | null;
+  recognisedPath: RecognitionPath | null;
+  playbookId: string | null;
+  outdatedBy: string | null;
+}
+
+export interface PlaybookOverview {
+  stats: {
+    lessons: number; pending: number; confirmed: number; held: number; reopened: number; byAi: number; byStaff: number;
+    learnedFromColleagues: number; fromHistory: number; outdated: number; playbooks: number; learning: number;
+    assisted: number; reflex: number; readyForReflex: number; suspended: number; retired: number;
+  };
+  shadow: { recognitions: number; wouldUse: number; wouldReflex: number; judged: number; agreed: number; agreement: number | null };
+  playbooks: Playbook[];
+  lastRun: {
+    at: string; millis: number; lessons: number; counted: number; outdated: number; playbooks: number; created: number;
+    updated: number; suspended: number; distilled: number; error: string | null;
+  } | null;
+  consolidating: boolean;
+  settings: { enabled: boolean; holdDays: number; minLessons: number; similarity: number; reflexRequiresApproval: boolean;
+    assistedMinSuccesses: number; reflexMinSuccesses: number; assistedMinRate: number; reflexMinRate: number };
+}
+
+export interface PlaybookDetail {
+  playbook: Playbook;
+  lessons: Lesson[];
+  recognitions: Record<string, Recognition>[];
+}
 
 export interface ChangeRef { id: string; title: string; effectiveAt: string }
 
@@ -819,6 +912,33 @@ export class Api {
   }
   testPrivacy(text: string, config: PrivacyConfig) {
     return firstValueFrom(this.http.post<{ redacted: string; findings: PiiFinding[] }>('/api/privacy/test', { text, config }));
+  }
+  playbooks() {
+    return firstValueFrom(this.http.get<PlaybookOverview>('/api/playbooks'));
+  }
+  playbook(id: string) {
+    return firstValueFrom(this.http.get<PlaybookDetail>(`/api/playbooks/${encodeURIComponent(id)}`));
+  }
+  consolidatePlaybooks() {
+    return firstValueFrom(this.http.post<{ started: boolean }>('/api/playbooks/consolidate', null));
+  }
+  learnFromHistory() {
+    return firstValueFrom(this.http.post<{ added: number; started: boolean }>('/api/playbooks/learn-history', null));
+  }
+  approvePlaybook(id: string) {
+    return firstValueFrom(this.http.post<Playbook>(`/api/playbooks/${encodeURIComponent(id)}/approve`, null));
+  }
+  revokePlaybook(id: string) {
+    return firstValueFrom(this.http.delete<Playbook>(`/api/playbooks/${encodeURIComponent(id)}/approve`));
+  }
+  retirePlaybook(id: string) {
+    return firstValueFrom(this.http.post<Playbook>(`/api/playbooks/${encodeURIComponent(id)}/retire`, null));
+  }
+  reinstatePlaybook(id: string) {
+    return firstValueFrom(this.http.post<Playbook>(`/api/playbooks/${encodeURIComponent(id)}/reinstate`, null));
+  }
+  resetExperience() {
+    return firstValueFrom(this.http.delete<unknown>('/api/playbooks'));
   }
   changes() {
     return firstValueFrom(this.http.get<{ change: ChangeEvent; incidents: number; articles: number }[]>('/api/changes'));

@@ -15,6 +15,7 @@ import { InboxPage } from './inbox-page';
 import { ResetPage } from './reset-page';
 import { EvalPage } from './eval-page';
 import { ChangesPage } from './changes-page';
+import { PlaybooksPage } from './playbooks-page';
 import { PrivacyPage } from './privacy-page';
 
 /** Signed in, and with at least the given role; otherwise to sign-in or the person's home page. */
@@ -45,6 +46,7 @@ export const routes: Routes = [
   { path: 'tickets/:number', component: TicketPage, canActivate: [need('any')], title: 'Ticket · ResolveDesk' },
   { path: 'inbox', component: InboxPage, canActivate: [need('any')], title: 'My account · ResolveDesk' },
   { path: 'reset/:token', component: ResetPage, canActivate: [need('any')], title: 'Reset password · ResolveDesk' },
+  { path: 'playbooks', component: PlaybooksPage, canActivate: [need('staff')], title: 'Playbooks · ResolveDesk' },
   { path: 'changes', component: ChangesPage, canActivate: [need('staff')], title: 'Changes · ResolveDesk' },
   { path: 'directory', component: DirectoryPage, canActivate: [need('staff')], title: 'Directory · ResolveDesk' },
   { path: 'kb', component: KnowledgePage, canActivate: [need('staff')], title: 'Knowledge base · ResolveDesk' },

@@ -66,6 +66,8 @@ public class AgentRun {
     public List<ActionRecord> actions = new ArrayList<>();
     public List<Step> steps = new ArrayList<>();
     public Handoff handoff;
+    /** Whether the ticket matched a learned playbook, and the path the AI would take. */
+    public com.resolvedesk.experience.Recognition recognition;
     /** True when the run asked the requester a question and waits for their reply. */
     public boolean awaitingReply;
     public String error;
