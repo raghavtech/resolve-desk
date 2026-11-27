@@ -53,6 +53,8 @@ class AgentTest {
     AgentTraceStore traces;
     com.resolvedesk.experience.ExperienceService experience;
     com.resolvedesk.incident.TicketAttachments attachments;
+    com.resolvedesk.call.PinStore pins;
+    com.resolvedesk.call.CallService calls;
     ResolverAgent agent;
     KnowledgeService knowledge;
 
@@ -62,6 +64,8 @@ class AgentTest {
         volatile String critic = "{\"score\": 5, \"issues\": [], \"strengths\": [\"matches the article\"]}";
         volatile String triage = "{\"category\": \"IT\", \"subCategory\": \"Account access\", \"impact\": \"individual\", \"urgency\": \"high\", \"reason\": \"Locked out\"}";
         volatile boolean down;
+        volatile String intent = "{\"intent\": \"unclear\"}";
+        volatile String understanding = "{\"clear\": true, \"question\": \"\", \"summary\": \"Locked out after too many password attempts\", \"details\": \"The caller typed the wrong password too many times and is locked out.\"}";
         final List<String> prompts = new ArrayList<>();
         final List<String> systems = new ArrayList<>();
         /** Critic replies used in turn before falling back to {@link #critic}, for research-loop tests. */
@@ -106,6 +110,15 @@ class AgentTest {
             if (system.startsWith("You triage")) {
                 return triage;
             }
+            if (system.startsWith("You summarise IT service desk calls")) {
+                return "{\"summary\": \"Maya called because her VPN wouldn't connect. The assistant walked her through three steps and it worked.\"}";
+            }
+            if (system.contains("Decide what the caller's reply means")) {
+                return intent;
+            }
+            if (system.startsWith("You are the AI assistant answering")) {
+                return understanding;
+            }
             return "{\"queries\": []}";
         }
     }
@@ -131,12 +144,17 @@ class AgentTest {
         traces = new AgentTraceStore(settings);
         knowledge = new KnowledgeService(settings, kb, index, search, ollama);
         ResolutionService resolution = new ResolutionService(settings, search, ollama, reranker);
+        TriageService triageService = new TriageService(settings, search, ollama);
         agent = new ResolverAgent(settings, index, tickets, journal, directory, resolution,
-                new TriageService(settings, search, ollama), new Explorer(ollama), new Critic(ollama),
+                triageService, new Explorer(ollama), new Critic(ollama),
                 new Policy(directory), new Remediation(directory), runs, traces,
                 experience = new com.resolvedesk.experience.ExperienceService(settings, index, runs,
                         new PiiRedactor(directory), new ChangeService(settings, index, kb), ollama),
                 attachments = new com.resolvedesk.incident.TicketAttachments(settings));
+
+        pins = new com.resolvedesk.call.PinStore(settings);
+        calls = new com.resolvedesk.call.CallService(settings, directory, pins, triageService, tickets, journal, agent, runs, ollama, index);
+        calls.runInline();
 
         Instant old = Instant.now().minus(Duration.ofDays(20));
         index.upsert(List.of(new Ticket("INC0000001", Ticket.Category.IT, Ticket.State.RESOLVED,
@@ -597,6 +615,203 @@ class AgentTest {
         assertThat(directory.unread(MAYA)).isZero();
     }
 
+    // ---- Call IT ----
+
+    private String lastAi(com.resolvedesk.call.CallSession c) {
+        return c.turns.stream().filter(t -> t.speaker() == com.resolvedesk.call.CallSession.Speaker.AI)
+                .reduce((a, b) -> b).orElseThrow().text();
+    }
+
+    @Test
+    void aSignedInCallerIsVerifiedAndALockoutIsFixedOnTheCall() {
+        directory.failSignIns(MAYA, 5);
+        ollama.plan = lockoutPlan();
+        Person maya = directory.get(MAYA);
+
+        var c = calls.start(maya, false);
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.PROBLEM);
+        assertThat(c.verifiedBy).isEqualTo("portal sign-in");
+        assertThat(lastAi(c)).startsWith("Hi Maya!").contains("AI assistant").contains("transcribed but not recorded")
+                .contains("ask for a person");
+
+        // A clear problem isn't read back: the assistant goes straight to work.
+        c = calls.say(c.id, maya, "I typed my password wrong too many times and now I'm locked out.");
+        assertThat(c.turns).noneMatch(t -> t.text().startsWith("Let me check I've got this right"));
+        assertThat(c.ticket).isNotNull();
+        assertThat(c.outcome).isEqualTo(com.resolvedesk.call.CallSession.Outcome.RESOLVED);
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.ANYTHING_ELSE);
+        assertThat(lastAi(c)).contains("Unlocked your Acme network account").contains(c.ticket + " is all sorted");
+        assertThat(directory.account(MAYA).locked).isFalse();
+        assertThat(index.get(c.ticket).requesterId()).isEqualTo(MAYA);
+        // The employee hears about every account change made on a call.
+        assertThat(directory.inbox(MAYA, 10)).anyMatch(m -> m.subject.equals("Account change made on a call to IT")
+                && m.body.contains("If this wasn't you"));
+
+        c = calls.say(c.id, maya, "No, that's all, thanks");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.ENDED);
+    }
+
+    private String threeStepPlan() {
+        return """
+                {"interpretation": "VPN client", "summary": "Switch to GlobalProtect.", "steps": [
+                  {"type": "user", "text": "Uninstall Cisco AnyConnect if it is still installed.", "cites": ["%1$s"]},
+                  {"type": "user", "text": "Install GlobalProtect from Company Portal.", "cites": ["%1$s"]},
+                  {"type": "user", "text": "Sign in to GlobalProtect with Okta.", "cites": ["%1$s"]}]}""".formatted(articleNumber);
+    }
+
+    @Test
+    void theAssistantWalksThroughEachStepAndKnowsWhenTheCallerIsDone() {
+        ollama.plan = threeStepPlan();
+        ollama.understanding = "{\"clear\": true, \"question\": \"\", \"summary\": \"VPN not connecting\", \"details\": \"The VPN won't connect.\"}";
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+
+        c = calls.say(c.id, maya, "Yeah, my VPN is not working.");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.STEP);
+        assertThat(lastAi(c)).contains("one step at a time").contains("There are 3 steps")
+                .contains("Step 1: Uninstall Cisco AnyConnect").doesNotContain("on ticket");
+
+        // The phrases from a real call that used to loop on "Did those steps fix it?".
+        c = calls.say(c.id, maya, "Can you go through the steps one by one?");
+        assertThat(lastAi(c)).contains("Step 1:");
+        c = calls.say(c.id, maya, "Hold on, it's still uninstalling");
+        assertThat(lastAi(c)).contains("take your time");
+        c = calls.say(c.id, maya, "Alright, done");
+        assertThat(lastAi(c)).contains("Step 2: Install GlobalProtect");
+        c = calls.say(c.id, maya, "Sorry, say that again?");
+        assertThat(lastAi(c)).contains("Step 2:").doesNotContain("Step 3");
+        c = calls.say(c.id, maya, "OK, next");
+        assertThat(lastAi(c)).contains("Last one").contains("Step 3:");
+        c = calls.say(c.id, maya, "Done.");
+        assertThat(lastAi(c)).contains("Is it working now?");
+        c = calls.say(c.id, maya, "Alright, yes.");
+        assertThat(c.outcome).isEqualTo(com.resolvedesk.call.CallSession.Outcome.RESOLVED);
+        assertThat(index.get(c.ticket).state()).isEqualTo(Ticket.State.RESOLVED);
+
+        // "All done. Thanks." ends the call; it isn't a new problem.
+        c = calls.say(c.id, maya, "All done. Thanks.");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.ENDED);
+        assertThat(c.tickets).hasSize(1);
+
+        // The interaction record: numbered, found from its incident, summarised for staff with live incident states.
+        String number = c.number, ticket = c.ticket;
+        assertThat(number).matches("IMS\\d{7}");
+        assertThat(calls.recent(10, ticket)).extracting(x -> x.number).containsExactly(number);
+        assertThat(calls.get(number, directory.get(SOFIA)).id).isEqualTo(c.id);
+        var summary = calls.summarize(number, directory.get(SOFIA));
+        assertThat(summary.summary()).contains("walked her through");
+        assertThat(summary.incidents()).singleElement().satisfies(r -> {
+            assertThat(r.number()).isEqualTo(ticket);
+            assertThat(r.state()).isEqualTo("RESOLVED");
+        });
+        assertThatThrownBy(() -> calls.summarize(number, maya)).hasMessageContaining("Only support staff");
+    }
+
+    @Test
+    void aCallerStuckOnAStepIsPassedToAPersonWithWhatTheySee() {
+        ollama.plan = threeStepPlan();
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+        c = calls.say(c.id, maya, "My VPN is not working.");
+        c = calls.say(c.id, maya, "Done");
+        c = calls.say(c.id, maya, "I can't find GlobalProtect in Company Portal");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.STUCK);
+        c = calls.say(c.id, maya, "The search shows nothing for GlobalProtect");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.TRANSFERRED);
+        assertThat(c.transferReason).startsWith("Stuck at step 2");
+        assertThat(journal.list(c.ticket, false)).anyMatch(e -> e.text().contains("at step 2") && e.text().contains("shows nothing"));
+    }
+
+    @Test
+    void endingPhrasesEndTheCallWithoutANewTicket() {
+        Person maya = directory.get(MAYA);
+        for (String bye : List.of("No, that's all, thanks", "I'm good, thank you", "Thanks!", "Nope", "That will be all. Bye.")) {
+            var c = calls.start(maya, false);
+            c = calls.say(c.id, maya, bye);
+            assertThat(c.stage).as(bye).isEqualTo(com.resolvedesk.call.CallSession.Stage.ENDED);
+            assertThat(c.tickets).as(bye).isEmpty();
+        }
+    }
+
+    @Test
+    void aPhoneCallerNeedsTheirIdAndPinAndThePinNeverReachesTheTranscript() {
+        pins.set(MAYA, "4821");
+        Person tester = directory.get("E2012");
+        var c = calls.start(tester, true);
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.IDENTIFY);
+
+        c = calls.say(c.id, tester, "It's E2011, and my PIN is 4821");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.PIN);
+        c = calls.say(c.id, tester, "4 8 2 1");
+        assertThat(lastAi(c)).contains("type your PIN on the keypad");
+
+        c = calls.keypad(c.id, tester, "1357");
+        assertThat(lastAi(c)).contains("that didn't match");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.IDENTIFY);
+        c = calls.say(c.id, tester, "E2011");
+        c = calls.keypad(c.id, tester, "4821");
+        assertThat(c.verifiedEmployeeId).isEqualTo(MAYA);
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.PROBLEM);
+        assertThat(lastAi(c)).startsWith("Thanks, Maya, you're all verified");
+
+        assertThat(c.turns).noneMatch(t -> t.text().contains("4821") || t.text().contains("4 8 2 1"));
+        assertThat(c.turns).anyMatch(t -> t.text().equals("[PIN entered on the keypad]"));
+    }
+
+    @Test
+    void wrongPinsEndInATransferAndThenLockPhoneVerification() {
+        pins.set(MAYA, "4821");
+        Person tester = directory.get("E2012");
+        var first = calls.start(tester, true);
+        calls.say(first.id, tester, "E2011");
+        calls.keypad(first.id, tester, "1357");
+        calls.say(first.id, tester, "E2011");
+        first = calls.keypad(first.id, tester, "2468");
+        assertThat(first.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.TRANSFERRED);
+        assertThat(first.transferReason).contains("Verification failed 2 times");
+
+        // The third wrong PIN in a row locks phone verification and tells the employee.
+        var second = calls.start(tester, true);
+        calls.say(second.id, tester, "E2011");
+        second = calls.keypad(second.id, tester, "9753");
+        assertThat(second.transferReason).contains("locked");
+        assertThat(pins.status(MAYA).lockedUntil()).isNotNull();
+        assertThat(directory.inbox(MAYA, 10)).anyMatch(m -> m.subject.equals("Phone verification locked"));
+
+        // Even the right PIN doesn't get through while locked.
+        var third = calls.start(tester, true);
+        calls.say(third.id, tester, "E2011");
+        third = calls.keypad(third.id, tester, "4821");
+        assertThat(third.verifiedEmployeeId).isNull();
+        assertThat(third.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.TRANSFERRED);
+    }
+
+    @Test
+    void anUnknownEmployeeIdSoundsTheSameAsAWrongPin() {
+        Person tester = directory.get("E2012");
+        var c = calls.start(tester, true);
+        calls.say(c.id, tester, "E9999");
+        c = calls.keypad(c.id, tester, "4821");
+        assertThat(lastAi(c)).contains("that didn't match");
+    }
+
+    @Test
+    void askingForAPersonEndsTheAisPartOfTheCall() {
+        Person maya = directory.get(MAYA);
+        var c = calls.start(maya, false);
+        c = calls.say(c.id, maya, "Can I talk to a person please?");
+        assertThat(c.stage).isEqualTo(com.resolvedesk.call.CallSession.Stage.TRANSFERRED);
+        assertThat(c.transferReason).isEqualTo("The caller asked for a person.");
+    }
+
+    @Test
+    void weakPinsAreRefused() {
+        for (String weak : List.of("1234", "0000", "9876", "2011", "12")) {
+            assertThatThrownBy(() -> pins.set(MAYA, weak)).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(pins.set(MAYA, "4821").set()).isTrue();
+    }
+
     @Test
     void ticketNumbersAreNeverReusedAfterARestart() throws Exception {
         Ticket first = file(MAYA, "First problem", "x");
@@ -608,6 +823,21 @@ class AgentTest {
         String next = index.nextNumber(Ticket.Category.IT);
         assertThat(next).isNotIn(first.number(), second.number());
         assertThat(next).isEqualTo("INC" + String.format("%07d", Integer.parseInt(second.number().substring(3)) + 1));
+    }
+
+    @Test
+    void stepRolesAPersonSetInAPlaybookOverrideThePlannersLabels() {
+        Plan planned = new Plan("VPN", "x", null, List.of(
+                new Plan.Step(Plan.Type.AGENT, "Install GlobalProtect from Company Portal (Windows) or Self Service (macOS).", null, List.of()),
+                new Plan.Step(Plan.Type.AGENT, "Reset the user's VPN profile on the gateway.", null, List.of()),
+                new Plan.Step(Plan.Type.ACTION, "Unlock network account", "unlock_account", List.of())), "llm", List.of());
+        Explorer.Hint edited = new Explorer.Hint("VPN", 4, List.of("Install GlobalProtect from Company Portal (Windows) or Self Service (macOS)."),
+                List.of(), List.of(Plan.Type.USER));
+        Plan out = ResolverAgent.relabel(planned, edited);
+        assertThat(out.steps()).extracting(Plan.Step::type).containsExactly(Plan.Type.USER, Plan.Type.AGENT, Plan.Type.ACTION);
+        // A playbook nobody edited leaves the planner's labels alone.
+        Explorer.Hint learned = new Explorer.Hint("VPN", 4, edited.steps(), List.of());
+        assertThat(ResolverAgent.relabel(planned, learned)).isSameAs(planned);
     }
 
     @Test

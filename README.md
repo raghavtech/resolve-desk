@@ -94,6 +94,39 @@ Each suggestion shows the queries and expansion terms that were searched, and ho
 
 API: `POST /api/tickets/suggest` (streamed steps, the same format as `/api/ask`), `POST /api/tickets/similar` (ranked incidents only), `POST /api/tickets`, `POST /api/tickets/{number}/resolve`, `POST /api/tickets/import`. Tickets are stored in their own Lucene index under `incidents/` in the data folder, separate from the document library.
 
+## My account and profile photos
+
+**My account** shows the employee's profile (employee ID, name, job title, department, location, email), their simulated network account, and their phone PIN for Call IT. They can upload a profile photo, shown there and in the sidebar. Only real PNG or JPEG images up to 2 MB are accepted, checked by their bytes and by decoding them; the browser crops the photo to a square first, and the server re-encodes it as a 256-pixel JPEG, which removes location and other metadata. Photos are stored in `avatars/` in the data folder. API: `POST|DELETE /api/me/avatar`, `GET /api/people/{id}/avatar`.
+
+## Call IT: a call line answered by the AI
+
+Employees can call the service desk from **Call IT** in the sidebar and talk to the AI through their microphone and speaker, or type. Speech is handled on this machine by a small Python voice service: faster-whisper (small.en, on the Apple GPU) turns speech into text in about 0.4 s, and Piper speaks a reply in about 0.3 s. Audio is never stored.
+
+**Set up voice once** (needs ffmpeg: `brew install ffmpeg`):
+
+```
+python3 -m venv voice/.venv
+voice/.venv/bin/pip install -r voice/requirements.txt
+voice/.venv/bin/python -m piper.download_voices en_US-lessac-medium --data-dir voice/models
+mkdir -p voice/models/kokoro && for f in kokoro-v1.0.onnx voices-v1.0.bin; do
+  curl -L -o voice/models/kokoro/$f https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/$f; done
+```
+
+Kokoro (about 350 MB) gives the natural voices; without it only the Piper voice is offered.
+
+`./resolvedesk.sh start` then starts the voice service too (127.0.0.1:8485 only); `voice/voice.sh start|stop|status` runs it alone. Whisper downloads its model (about 480 MB) on first start. Without the voice service, Call IT works by typing. The browser detects when you start and stop talking, sends each utterance through ResolveDesk to the voice service, and plays each reply; talking over the assistant stops it. Use headphones if it hears itself. The design is in the Claude Docs design doc "ResolveDesk design: Call IT, a voice channel answered by the AI specialist".
+
+- **Verification.** A portal caller is verified by their sign-in. **Simulate a phone line** makes the caller give their employee ID and type a PIN on the keypad, as a real phone line will. Employees set the PIN on **My account**; it's stored only as a PBKDF2 hash, and weak PINs (1234, 0000, digits of the employee ID) are refused. Three wrong PINs in a row lock phone verification for 30 minutes and email the employee. Two failures in one call, or too many attempts from one caller in an hour, pass the call to a person. A wrong employee ID and a wrong PIN sound the same.
+- **The conversation.** A fixed state machine owns the stages (identify, PIN, problem, confirm, work, steps check, anything else), so nothing a caller says skips verification. The model only reads the problem back and asks up to two clarifying questions; everything about identity or an account uses fixed wording.
+- **On the call.** Once the caller confirms the problem, the AI files a ticket in their name and runs the AI specialist while they wait. It reads out what it fixed (for example an unlock and a reset link), the steps to try, or its question, and records the caller's answers on the ticket. Every account change made on a call is confirmed by email ("If this wasn't you, contact IT").
+- **Privacy.** Only the transcript is kept, never audio. PIN digits never enter it: keypad entries show as "[PIN entered on the keypad]", and digits spoken after "PIN" are removed. Transcripts are deleted after 90 days (Settings > Call IT).
+- **Walking through steps.** When the fix is steps the caller does, the assistant reads one step at a time and waits: "done" or "next" moves on, "repeat" reads it again, "hold on" waits, "it's working" ends early, and "I'm stuck" asks what they see, notes it on the ticket and passes them to a person. A clear problem isn't read back; the assistant only checks its understanding when the problem stayed unclear, and asks again when speech-to-text wasn't confident. Phrases like "all done, thanks", "that's all" and "I'm good" end the call; replies no phrase covers are classified by the model.
+- **Voices.** Settings > Call IT > Assistant voice offers Kokoro voices (US and UK English, female and male), with **Play sample**, a speaking speed, and the faster but more synthetic Piper voice. Replies are spoken sentence by sentence, so the first plays while the rest are made.
+- **Interaction records.** Every call gets a number like IMS0010012. Staff see them under **Interactions**: caller and how they were verified, channel, duration, outcome, the incidents opened on the call as related records with their live state, and the transcript. **Summarize** writes a short summary with the model; incident states come from the tickets, not the model. An incident opened on a call links back to its interaction.
+- **Asking for a person**, sounding frustrated, failed verification, or steps that didn't help end the AI's part of the call. Live hand-over to staff comes with the staff Calls page.
+
+API: `POST /api/calls` (`{"phone": true}` simulates a phone line), `GET /api/calls/{id}`, `POST /api/calls/{id}/say`, `POST /api/calls/{id}/audio` (recorded speech), `GET /api/calls/{id}/turns/{n}/speech`, `GET /api/calls/voice`, `POST /api/calls/{id}/keypad`, `POST /api/calls/{id}/hangup`, `GET /api/calls` (staff, `?ticket=` for one incident's calls), `GET /api/calls/{id}/related`, `POST /api/calls/{id}/summary`, `GET /api/calls/voices`, `GET /api/calls/voices/sample`, `GET|POST /api/me/pin`. Call records are in `calls/` and PIN hashes in `phone-pins.json` in the data folder.
+
 ## Change events
 
 The **Changes** page records when a tool is replaced or a policy changes. Support staff can see the list, and the IT admin can edit it. Each change has a date it took effect, a title, an optional description, and a scope:

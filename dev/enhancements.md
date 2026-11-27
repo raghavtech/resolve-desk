@@ -16,6 +16,19 @@ Then record whether the ticket stays resolved or gets reopened. That gives each 
 - Effect: a five-year-old fix that keeps working stays high, and a recent fix that keeps getting reopened drops.
 - Builds on: `TicketService.resolve`, `reopen`, and the citation list in the `done` event.
 
+### Call IT: a voice channel answered by the AI (in progress)
+
+Design doc: "ResolveDesk design: Call IT, a voice channel answered by the AI specialist".
+
+- **Done (step 1):** the call conversation as text: verification by portal sign-in or employee ID and keypad PIN, PIN
+  enrolment and lockouts, problem read-back, a ticket filed and worked by the AI specialist during the call, action
+  emails, transcripts without PIN digits.
+- **Done (step 2):** voice in the browser: a local Python service with faster-whisper (small.en on the Apple GPU) and
+  Piper, speech detection and barge-in in the browser, audio passed through ResolveDesk and never stored.
+- **Next:** cut the read-back latency (3 to 6 s with llama3.2:3b) with a smaller or kept-warm model and spoken filler.
+- **Then:** the staff Calls page with live transcripts and take over; evaluation with scripted and red-team calls; a real
+  phone number through Asterisk.
+
 ### Playbooks: learning from experience (in progress)
 
 Design doc: "ResolveDesk design: Playbooks, an AI specialist that learns from experience". The AI specialist builds

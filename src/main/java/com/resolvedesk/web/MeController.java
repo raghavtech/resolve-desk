@@ -20,9 +20,40 @@ import java.util.Map;
 @RequestMapping("/api/me")
 public class MeController {
     private final Directory directory;
+    private final com.resolvedesk.call.PinStore pins;
 
-    public MeController(Directory directory) {
+    private final com.resolvedesk.org.AvatarStore avatars;
+
+    public MeController(Directory directory, com.resolvedesk.call.PinStore pins, com.resolvedesk.org.AvatarStore avatars) {
         this.directory = directory;
+        this.pins = pins;
+        this.avatars = avatars;
+    }
+
+    /** A new profile photo: a PNG or JPEG, up to 2 MB. Returns its version for the image URL. */
+    @PostMapping("/avatar")
+    public Map<String, String> uploadAvatar(@RequestBody byte[] photo) {
+        return Map.of("avatar", avatars.save(CurrentUser.get().id(), photo));
+    }
+
+    @org.springframework.web.bind.annotation.DeleteMapping("/avatar")
+    public Map<String, Boolean> removeAvatar() {
+        avatars.delete(CurrentUser.get().id());
+        return Map.of("removed", true);
+    }
+
+    /** Whether a phone PIN is set, and any lock. The PIN itself is never returned. */
+    @GetMapping("/pin")
+    public com.resolvedesk.call.PinStore.Status pin() {
+        return pins.status(CurrentUser.get().id());
+    }
+
+    public record NewPin(String pin) {}
+
+    /** Sets the phone PIN while signed in; this also clears a lock. A PIN is never set or reset over the phone. */
+    @PostMapping("/pin")
+    public com.resolvedesk.call.PinStore.Status setPin(@RequestBody NewPin req) {
+        return pins.set(CurrentUser.get().id(), req.pin());
     }
 
     @GetMapping("/account")

@@ -259,7 +259,7 @@ public class ResolverAgent {
 
             started = System.currentTimeMillis();
             tr.stage("EXPLORER");
-            Plan plan = explorer.plan(t, p, conversation, List.of(), hint, cfg, model);
+            Plan plan = relabel(explorer.plan(t, p, conversation, List.of(), hint, cfg, model), hint);
             tr.decision("Plan", describe(plan), Tracer.map("plan", plan, "conversation", conversation, "playbookHint", hint));
             step(run, AgentRun.Role.EXPLORER, hint == null ? "Wrote a plan" : "Wrote a plan from the playbook", describe(plan),
                     System.currentTimeMillis() - started);
@@ -373,6 +373,45 @@ public class ResolverAgent {
             save(run);
             return run;
         }
+    }
+
+    /**
+     * Gives each planned step the role a person set for the same step in the playbook. A step matches when it shares
+     * most of its words with a playbook step. Actions and steps the playbook doesn't have keep the planner's label.
+     */
+    static Plan relabel(Plan plan, Explorer.Hint hint) {
+        if (hint == null || hint.roles() == null || plan.steps().isEmpty()) {
+            return plan;
+        }
+        List<Plan.Step> steps = new ArrayList<>();
+        for (Plan.Step s : plan.steps()) {
+            Plan.Type role = null;
+            double best = 0.5;
+            if (s.type() != Plan.Type.ACTION && s.text() != null) {
+                Set<String> a = words(s.text());
+                for (int i = 0; i < hint.steps().size(); i++) {
+                    Set<String> b = words(hint.steps().get(i));
+                    long shared = a.stream().filter(b::contains).count();
+                    double overlap = a.isEmpty() || b.isEmpty() ? 0 : (double) shared / Math.min(a.size(), b.size());
+                    if (overlap >= best) {
+                        best = overlap;
+                        role = hint.roles().get(i);
+                    }
+                }
+            }
+            steps.add(role == null || role == s.type() ? s : new Plan.Step(role, s.text(), s.action(), s.cites()));
+        }
+        return new Plan(plan.interpretation(), plan.summary(), plan.question(), steps, plan.source(), plan.unknownCites());
+    }
+
+    private static Set<String> words(String text) {
+        Set<String> out = new java.util.HashSet<>();
+        for (String w : text.toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) {
+            if (w.length() >= 3) {
+                out.add(w);
+            }
+        }
+        return out;
     }
 
     /** The ticket's own words and the requester's replies, as a search. */
@@ -721,9 +760,12 @@ public class ResolverAgent {
             r.checks().forEach(c -> detail.append(c.ok() ? " ✓ " : " ✗ ").append(c.name()).append(": ").append(c.detail()));
             com.resolvedesk.experience.Playbook pb = r.shadow() || r.path() == com.resolvedesk.experience.Recognition.Path.SLOW
                     ? null : experience.playbook(r.playbookId());
+            // Who does each step comes from the sources, since a small model's labels can be wrong; but labels a person
+            // set by editing the playbook are trusted, and the plan keeps them.
             Explorer.Hint hint = pb == null || pb.steps.isEmpty() ? null : new Explorer.Hint(pb.title, pb.successes,
-                    // Who does each step comes from the sources: a small model's labels in the playbook can be wrong.
-                    pb.steps.stream().map(com.resolvedesk.experience.Playbook.Step::text).toList(), List.copyOf(pb.sources));
+                    pb.steps.stream().map(com.resolvedesk.experience.Playbook.Step::text).toList(), List.copyOf(pb.sources),
+                    pb.editedBy == null ? null : pb.steps.stream()
+                            .map(s -> "USER".equals(s.type()) ? Plan.Type.USER : Plan.Type.AGENT).toList());
             if (r.shadow()) {
                 detail.append(" Shadow mode: the full pipeline runs anyway.");
             } else if (hint != null && r.path() == com.resolvedesk.experience.Recognition.Path.REFLEX) {

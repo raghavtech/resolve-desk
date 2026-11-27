@@ -8,6 +8,8 @@ export interface Field {
   step?: number;
   unit?: string;
   options?: { value: string; label: string }[];
+  /** Adds a button that plays a sample of the chosen option. */
+  preview?: 'voice';
   /** Hides the field unless this returns true, for options that only apply in some modes. */
   when?: (s: any) => boolean;
 }
@@ -138,6 +140,34 @@ export const GROUPS: Group[] = [
       n('agent.resetLinkMinutes', 'Reset link lifetime', 'How long a reset link works.', 5, 1440, 5, 'minutes'),
       { path: 'agent.model', label: 'Agent model', help: 'An Ollama model for triage, explorer and critic. Leave blank to use the answer model.', type: 'text' },
       n('agent.planMaxTokens', 'Plan length', 'Token limit for the explorer\'s plan.', 200, 8192, 50, 'tokens'),
+    ],
+  },
+  {
+    id: 'phone',
+    title: 'Call IT',
+    intro: 'A call line answered by the AI assistant. Browser calls are verified by the portal sign-in; phone lines by employee ID and a keypad PIN. Only transcripts are kept, never audio.',
+    fields: [
+      t('phone.enabled', 'Call IT', 'Let employees call the service desk from the portal.'),
+      n('phone.maxPinFailures', 'Wrong PINs before a lock', 'Wrong PINs in a row before phone verification locks for that employee. The employee gets an email.', 1, 10, 1, undefined, (c) => c.phone.enabled),
+      n('phone.lockMinutes', 'Lock length', 'How long phone verification stays locked. Setting a new PIN in the portal also clears it.', 1, 1440, 1, 'minutes', (c) => c.phone.enabled),
+      n('phone.verifyAttemptsPerCall', 'Verification attempts per call', 'Failed attempts in one call before it goes to a person.', 1, 5, 1, undefined, (c) => c.phone.enabled),
+      n('phone.verifyAttemptsPerHour', 'Attempts per caller per hour', 'Verification attempts allowed from one calling device or number in an hour.', 1, 100, 1, undefined, (c) => c.phone.enabled),
+      n('phone.waitSeconds', 'Time on the line', 'How long the caller waits while the AI specialist works, before hearing the steps will follow on the ticket.', 5, 300, 5, 'seconds', (c) => c.phone.enabled),
+      n('phone.maxClarifyingQuestions', 'Clarifying questions', 'Questions the assistant may ask before it files what it has.', 0, 5, 1, undefined, (c) => c.phone.enabled),
+      n('phone.transcriptDays', 'Keep transcripts', 'Transcripts are deleted after this long. The call record keeps its outcome.', 1, 3650, 1, 'days', (c) => c.phone.enabled),
+      t('phone.voice', 'Voice calls', 'Callers speak and hear the assistant through the local voice service (voice/voice.sh). Off, calls are typed.', (c) => c.phone.enabled),
+      { ...s('phone.voiceName', 'Assistant voice', 'Kokoro voices sound natural and take about half a second a sentence. The Piper voice is faster but more synthetic. All run on this computer.', [
+        ['af_heart', 'US English · female · Heart (recommended)'], ['af_bella', 'US English · female · Bella'],
+        ['af_nicole', 'US English · female · Nicole'], ['af_sarah', 'US English · female · Sarah'], ['af_sky', 'US English · female · Sky'],
+        ['am_michael', 'US English · male · Michael'], ['am_adam', 'US English · male · Adam'], ['am_eric', 'US English · male · Eric'],
+        ['bf_emma', 'UK English · female · Emma'], ['bf_isabella', 'UK English · female · Isabella'],
+        ['bf_alice', 'UK English · female · Alice'], ['bf_lily', 'UK English · female · Lily'],
+        ['bm_george', 'UK English · male · George'], ['bm_lewis', 'UK English · male · Lewis'], ['bm_daniel', 'UK English · male · Daniel'],
+        ['piper_lessac', 'US English · female · Lessac (fastest, more synthetic)'],
+      ], (c) => c.phone.enabled && c.phone.voice), preview: 'voice' },
+      n('phone.voiceSpeed', 'Speaking speed', '1 is normal. Slightly slower can help on a noisy line.', 0.7, 1.4, 0.05, '×', (c) => c.phone.enabled && c.phone.voice),
+      n('phone.minConfidence', 'Ask again below', "Speech-to-text confidence (average log probability per word, about −0.2 when clear) below which the assistant says it didn't catch that instead of guessing.", -3, 0, 0.1, undefined, (c) => c.phone.enabled && c.phone.voice),
+      { path: 'phone.model', label: 'Conversation model', help: 'An Ollama model for understanding the caller. Leave blank to use the agent model. A small model keeps replies fast.', type: 'text', when: (c) => c.phone.enabled },
     ],
   },
   {

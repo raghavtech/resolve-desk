@@ -49,6 +49,12 @@ class AuthRulesTest {
         assertThat(AuthFilter.required("POST", "/api/playbooks/PB0001/approve")).isEqualTo(Person.Role.AGENT);
         assertThat(AuthFilter.required("DELETE", "/api/playbooks/PB0001/approve")).isEqualTo(Person.Role.AGENT);
         assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/close")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/calls")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/calls/CALL-0123456789/keypad")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/me/pin")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("GET", "/api/people/E2011/avatar")).isEqualTo(Person.Role.EMPLOYEE);
+        assertThat(AuthFilter.required("POST", "/api/people/E2011/avatar")).isEqualTo(Person.Role.ADMIN);
+        assertThat(AuthFilter.required("POST", "/api/me/avatar")).isEqualTo(Person.Role.EMPLOYEE);
         assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/attachments")).isEqualTo(Person.Role.EMPLOYEE);
         assertThat(AuthFilter.required("GET", "/api/tickets/INC0010001/attachments/0123456789abcdef01234567")).isEqualTo(Person.Role.EMPLOYEE);
         assertThat(AuthFilter.required("POST", "/api/tickets/INC0010001/assign")).isEqualTo(Person.Role.AGENT);

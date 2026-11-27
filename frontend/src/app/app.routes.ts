@@ -13,6 +13,9 @@ import { DashboardPage } from './dashboard-page';
 import { DirectoryPage } from './directory-page';
 import { InboxPage } from './inbox-page';
 import { AccountPage } from './account-page';
+import { CallPage } from './call-page';
+import { InteractionsPage } from './interactions-page';
+import { InteractionPage } from './interaction-page';
 import { ResetPage } from './reset-page';
 import { EvalPage } from './eval-page';
 import { ChangesPage } from './changes-page';
@@ -46,6 +49,9 @@ export const routes: Routes = [
   { path: 'tickets', component: TicketsPage, canActivate: [need('any')], title: 'Tickets · ResolveDesk' },
   { path: 'tickets/:number', component: TicketPage, canActivate: [need('any')], title: 'Ticket · ResolveDesk' },
   { path: 'inbox', component: InboxPage, canActivate: [need('any')], title: 'Inbox · ResolveDesk' },
+  { path: 'interactions', component: InteractionsPage, canActivate: [need('staff')], title: 'Interactions · ResolveDesk' },
+  { path: 'interactions/:number', component: InteractionPage, canActivate: [need('staff')], title: 'Interaction · ResolveDesk' },
+  { path: 'call', component: CallPage, canActivate: [need('any')], title: 'Call IT · ResolveDesk' },
   { path: 'account', component: AccountPage, canActivate: [need('any')], title: 'My account · ResolveDesk' },
   { path: 'reset/:token', component: ResetPage, canActivate: [need('any')], title: 'Reset password · ResolveDesk' },
   { path: 'playbooks', component: PlaybooksPage, canActivate: [need('staff')], title: 'Playbooks · ResolveDesk' },

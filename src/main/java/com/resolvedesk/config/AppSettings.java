@@ -30,6 +30,7 @@ public class AppSettings {
     @Valid @NotNull public Privacy privacy = new Privacy();
     @Valid @NotNull public Access access = new Access();
     @Valid @NotNull public Playbooks playbooks = new Playbooks();
+    @Valid @NotNull public Phone phone = new Phone();
 
     public enum RetrievalMode { HYBRID, VECTOR, KEYWORD }
     public enum FusionMethod { RRF, WEIGHTED }
@@ -156,6 +157,38 @@ public class AppSettings {
         @Min(7) @Max(3650) public int fadeDays = 90;
         /** The model writes each playbook's title and steps; off, they come from the latest fix as written. */
         public boolean distillWithModel = true;
+    }
+
+    /** Call IT: a voice channel answered by the AI specialist. Step 1 runs the conversation as text. */
+    public static class Phone {
+        public boolean enabled = true;
+        /** Wrong PINs in a row before phone verification locks for that employee. */
+        @Min(1) @Max(10) public int maxPinFailures = 3;
+        @Min(1) @Max(1440) public int lockMinutes = 30;
+        /** Failed verifications in one call before it goes to a person. */
+        @Min(1) @Max(5) public int verifyAttemptsPerCall = 2;
+        /** Verification attempts allowed per calling device or number per hour. */
+        @Min(1) @Max(100) public int verifyAttemptsPerHour = 5;
+        /** How long the caller waits on the line for the AI specialist before hearing that steps will follow. */
+        @Min(5) @Max(300) public int waitSeconds = 60;
+        /** Clarifying questions before the AI files what it has, or hands over. */
+        @Min(0) @Max(5) public int maxClarifyingQuestions = 2;
+        /** Transcripts are deleted after this many days; the call record keeps its outcome. */
+        @Min(1) @Max(3650) public int transcriptDays = 90;
+        /** Blank uses the AI specialist's model. A small model keeps replies fast. */
+        @NotNull public String model = "";
+        /** Speak and listen through the local voice service; off, calls are typed. */
+        public boolean voice = true;
+        /** The local voice service (voice/voice.sh). Only a loopback address is accepted. */
+        @NotNull public String voiceUrl = "http://127.0.0.1:8485";
+        /** The assistant's voice: a Kokoro voice (af_ = US female, am_ = US male, bf_ = UK female, bm_ = UK male) or piper_lessac. */
+        @NotNull public String voiceName = "af_heart";
+        @DecimalMin("0.7") @DecimalMax("1.4") public double voiceSpeed = 1.0;
+        /**
+         * Below this speech-to-text confidence (Whisper's average log probability per word, about -0.2 when clear) the
+         * assistant asks the caller to say it again instead of guessing.
+         */
+        @DecimalMin("-3") @DecimalMax("0") public double minConfidence = -1.0;
     }
 
     /** The AI specialist: explorer, critic and remediation, run by the resolver. */

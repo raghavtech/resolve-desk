@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { marked } from 'marked';
 import {
-  Api, AuthStore, CATEGORY_LABELS, IncidentResult, PRIORITY_LABELS, STATE_LABELS, StatusStore, SuggestStats, Ticket, age,
+  Api, AuthStore, Call, CATEGORY_LABELS, IncidentResult, PRIORITY_LABELS, STATE_LABELS, StatusStore, SuggestStats, Ticket, age,
   errorMessage,
 } from './api';
 import { AgentPanel } from './agent-panel';
@@ -378,6 +378,10 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
                 <dt>Group</dt><dd>{{ t.assignmentGroup || '–' }}</dd>
                 <dt>Assigned to</dt><dd>{{ assigneeName() }}</dd>
                 <dt>Requester</dt><dd>{{ t.requester || '–' }}</dd>
+                @if (interactions().length) {
+                  <dt>Interaction</dt>
+                  <dd>@for (i of interactions(); track i.id) { <div><a [routerLink]="['/interactions', i.number]">{{ i.number }}</a> <span class="muted small">call</span></div> }</dd>
+                }
                 <dt>Opened</dt><dd>{{ t.openedAt | date: 'MMM d, y, h:mm a' }}</dd>
                 @if (t.resolvedAt && done()) {
                   <dt>{{ t.state === 'CLOSED' ? 'Closed' : 'Resolved' }}</dt><dd>{{ t.resolvedAt | date: 'MMM d, y, h:mm a' }}</dd>
@@ -445,6 +449,8 @@ export class TicketPage implements OnDestroy {
   readonly accessOpen = signal(false);
   /** The requester's "close this ticket" panel. */
   readonly closing = signal(false);
+  /** Calls that opened this incident, for staff. */
+  readonly interactions = signal<Call[]>([]);
   readonly closeReason = signal('');
   readonly journal = viewChild(JournalPanel);
   readonly accessRestricted = signal(false);
@@ -512,6 +518,10 @@ export class TicketPage implements OnDestroy {
     try {
       const t = await this.api.ticket(number);
       this.ticket.set(t);
+      this.interactions.set([]);
+      if (this.auth.staff()) {
+        this.api.interactions(t.number).then((i) => this.interactions.set(i)).catch(() => undefined);
+      }
       this.group.set(t.assignmentGroup ?? '');
       // No automatic RAG run: the AI specialist already searched, and a second model call would slow it down.
       if (this.auth.staff() && this.names.size === 1) {

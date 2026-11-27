@@ -26,9 +26,12 @@ public class AuthController {
     private final Sessions sessions;
     private final Directory directory;
 
-    public AuthController(Sessions sessions, Directory directory) {
+    private final com.resolvedesk.org.AvatarStore avatars;
+
+    public AuthController(Sessions sessions, Directory directory, com.resolvedesk.org.AvatarStore avatars) {
         this.sessions = sessions;
         this.directory = directory;
+        this.avatars = avatars;
     }
 
     public record Login(String username, String password) {}
@@ -73,6 +76,7 @@ public class AuthController {
         out.put("company", directory.company());
         out.put("staff", p.role() == Person.Role.AGENT || p.role() == Person.Role.ADMIN);
         out.put("admin", p.role() == Person.Role.ADMIN);
+        out.put("avatar", avatars.version(p.id()));
         return out;
     }
 

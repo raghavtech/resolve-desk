@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { Api, AuthStore, MailStore, StatusStore } from './api';
+import { Api, AuthStore, MailStore, StatusStore, avatarUrl } from './api';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -20,6 +20,8 @@ const ICONS: Record<string, string> = {
   settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4',
   account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-7 8-7s8 3 8 7',
   inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5',
+  interactions: 'M4 5h12v8H9l-4 3v-3H4zM16 9h4v8h-1v3l-4-3h-4v-2',
+  phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
 };
 
 @Component({
@@ -47,6 +49,7 @@ const ICONS: Record<string, string> = {
             } @else {
               <div class="nav-group">
                 <ng-container *ngTemplateOutlet="link; context: { $implicit: { path: '/tickets', label: 'My tickets', icon: 'tickets' } }" />
+                <ng-container *ngTemplateOutlet="link; context: { $implicit: { path: '/call', label: 'Call IT', icon: 'phone' } }" />
                 <ng-container *ngTemplateOutlet="link; context: { $implicit: { path: '/inbox', label: 'Inbox', icon: 'inbox', badge: mail.unread() } }" />
                 <ng-container *ngTemplateOutlet="link; context: { $implicit: { path: '/account', label: 'My account', icon: 'account' } }" />
               </div>
@@ -60,6 +63,7 @@ const ICONS: Record<string, string> = {
             @if (auth.staff()) {
               <div class="nav-group">
                 <div class="nav-label">You</div>
+                <ng-container *ngTemplateOutlet="link; context: { $implicit: { path: '/call', label: 'Call IT', icon: 'phone' } }" />
                 <ng-container *ngTemplateOutlet="link; context: { $implicit: { path: '/inbox', label: 'Inbox', icon: 'inbox', badge: mail.unread() } }" />
                 <ng-container *ngTemplateOutlet="link; context: { $implicit: { path: '/account', label: 'My account', icon: 'account' } }" />
               </div>
@@ -85,7 +89,11 @@ const ICONS: Record<string, string> = {
             </div>
             <div class="user-row">
               <span class="who" [title]="p.title + ' · ' + p.email">
-                <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+                @if (photo(); as src) {
+                  <img class="avatar" [src]="src" alt="" />
+                } @else {
+                  <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+                }
                 <span class="who-text"><b>{{ p.name }}</b><span class="muted">{{ roleLabel() }}</span></span>
               </span>
               <button type="button" class="link" (click)="logout()">Sign out</button>
@@ -121,6 +129,7 @@ export class App {
   readonly deskLinks = [
     { path: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
     { path: '/tickets', label: 'Tickets', icon: 'tickets' },
+    { path: '/interactions', label: 'Interactions', icon: 'interactions' },
     { path: '/kb', label: 'Knowledge', icon: 'kb' },
     { path: '/changes', label: 'Changes', icon: 'changes' },
     { path: '/directory', label: 'Directory', icon: 'directory' },
@@ -173,6 +182,10 @@ export class App {
   readonly person = this.auth.person;
   readonly company = computed(() => (this.auth.me() || null)?.company ?? 'Acme');
 
+  readonly photo = computed(() => {
+    const me = this.auth.me();
+    return me && me.avatar ? avatarUrl(me.person.id, me.avatar) : null;
+  });
   readonly initials = computed(() => (this.person()?.name ?? '').split(' ').map((w) => w[0]).slice(0, 2).join(''));
   readonly roleLabel = computed(() => {
     const p = this.person();

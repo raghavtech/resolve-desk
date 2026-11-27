@@ -26,6 +26,8 @@ public class AuthFilter extends OncePerRequestFilter {
     private static final Pattern EMPLOYEE_TICKET_ACTION =
             Pattern.compile("/api/tickets/[A-Za-z0-9_-]+/(journal|agent|comments|confirm|reopen|close|attachments)");
     /** A file on a ticket; the controller still checks the person may see that ticket. */
+    /** Anyone signed in sees colleagues' profile photos, as on any intranet. */
+    private static final Pattern AVATAR = Pattern.compile("/api/people/[A-Za-z0-9_-]+/avatar");
     private static final Pattern TICKET_FILE = Pattern.compile("/api/tickets/[A-Za-z0-9_-]+/attachments/[0-9a-f]{24}");
 
     /** The least role a request needs, or null when it needs no sign-in at all. */
@@ -37,7 +39,8 @@ public class AuthFilter extends OncePerRequestFilter {
                 || (path.equals("/api/status") && method.equals("GET"))) {
             return null;
         }
-        if (path.startsWith("/api/auth/") || path.startsWith("/api/me/") || path.equals("/api/me")) {
+        if (path.startsWith("/api/auth/") || path.startsWith("/api/me/") || path.equals("/api/me")
+                || path.equals("/api/calls") || path.startsWith("/api/calls/")) {
             return Person.Role.EMPLOYEE;
         }
         if (path.equals("/api/tickets")) {
@@ -50,6 +53,9 @@ public class AuthFilter extends OncePerRequestFilter {
             return Person.Role.ADMIN;
         }
         if (method.equals("GET") && TICKET.matcher(path).matches()) {
+            return Person.Role.EMPLOYEE;
+        }
+        if (method.equals("GET") && AVATAR.matcher(path).matches()) {
             return Person.Role.EMPLOYEE;
         }
         if (method.equals("GET") && TICKET_FILE.matcher(path).matches()) {

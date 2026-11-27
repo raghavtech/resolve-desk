@@ -37,7 +37,11 @@ public class Explorer {
      *
      * @param steps each step as written
      */
-    public record Hint(String title, int successes, List<String> steps, List<String> sources) {}
+    public record Hint(String title, int successes, List<String> steps, List<String> sources, List<Plan.Type> roles) {
+        public Hint(String title, int successes, List<String> steps, List<String> sources) {
+            this(title, successes, steps, sources, null);
+        }
+    }
 
     private final OllamaClient ollama;
 

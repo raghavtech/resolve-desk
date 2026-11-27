@@ -69,6 +69,9 @@ import { EMBEDDING_PREFIXES, Field, GROUPS, Group } from './settings-schema';
                           <option [value]="o.value" [selected]="value(f) === o.value">{{ o.label }}</option>
                         }
                       </select>
+                      @if (f.preview === 'voice') {
+                        <button type="button" class="btn" [disabled]="playing()" (click)="playVoice(value(f))">{{ playing() ? 'Playing…' : 'Play sample' }}</button>
+                      }
                     }
                     @case ('number') {
                       <input [id]="f.path" type="number" [min]="f.min" [max]="f.max" [step]="f.step" [value]="value(f)" (change)="setNumber(f, $any($event.target).value)" />
@@ -131,6 +134,28 @@ export class SettingsPage {
   readonly draft = signal<Settings | null>(null);
   readonly defaults = signal<Settings | null>(null);
   readonly saving = signal(false);
+  readonly playing = signal(false);
+
+  /** Plays the greeting in a voice, at the speed in the form, before it's saved. */
+  async playVoice(voice: string) {
+    this.playing.set(true);
+    try {
+      const speed = this.read(this.draft(), 'phone.voiceSpeed') ?? 1;
+      const ctx = new AudioContext();
+      const buffer = await ctx.decodeAudioData(await this.api.voiceSample(voice, speed));
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.onended = () => {
+        this.playing.set(false);
+        void ctx.close();
+      };
+      src.start();
+    } catch (err) {
+      this.playing.set(false);
+      alert(`Couldn't play the sample: ${errorMessage(err)}. Is the voice service running (voice/voice.sh start)?`);
+    }
+  }
   readonly saved = signal(false);
   readonly saveError = signal<string | null>(null);
 

@@ -176,11 +176,17 @@ usage() {
 
 command="${1:-}"
 [ $# -gt 0 ] && shift
+# The Call IT voice service (local speech-to-text and text-to-speech) runs alongside when it's installed.
+VOICE="$ROOT/voice/voice.sh"
+voice() {
+  if [ -x "$VOICE" ] && [ -x "$ROOT/voice/.venv/bin/python" ]; then "$VOICE" "$1"; fi
+}
+
 case "$command" in
-  start) start ;;
-  stop) stop ;;
-  restart) stop && start ;;
-  status) status ;;
+  start) start && voice start ;;
+  stop) voice stop; stop ;;
+  restart) stop && start && voice start ;;
+  status) status; voice status ;;
   logs) logs "$@" ;;
   *) usage ;;
 esac

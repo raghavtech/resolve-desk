@@ -163,6 +163,12 @@ export interface Me {
   company: string;
   staff: boolean;
   admin: boolean;
+  /** The profile photo's version, or null without one. */
+  avatar: string | null;
+}
+
+export function avatarUrl(personId: string, version: string) {
+  return `/api/people/${encodeURIComponent(personId)}/avatar?v=${encodeURIComponent(version)}`;
 }
 
 export interface NetworkAccount {
@@ -188,6 +194,40 @@ export interface InboxMessage {
 }
 
 export interface Attachment { id: string; name: string; size: number; contentType: string }
+
+export type CallStage = 'IDENTIFY' | 'PIN' | 'PROBLEM' | 'CONFIRM' | 'WORKING' | 'STEPS_CHECK' | 'ANSWER' | 'ANYTHING_ELSE' | 'TRANSFERRED' | 'ENDED';
+
+/** A Call IT session. Step 1 carries the caller's words as text. */
+export interface Call {
+  id: string;
+  number: string;
+  verifiedBy: string | null;
+  summaryText: string | null;
+  summaryAt: string | null;
+  transcriptPurged: boolean;
+  channel: 'BROWSER' | 'PHONE';
+  verifiedEmployeeId: string | null;
+  verifiedName: string | null;
+  stage: CallStage;
+  ticket: string | null;
+  tickets: string[];
+  actions: string[];
+  outcome: 'RESOLVED' | 'TICKET_FILED' | 'TRANSFERRED' | 'ABANDONED' | null;
+  transferReason: string | null;
+  busy: boolean;
+  startedAt: string;
+  endedAt: string | null;
+  turns: { speaker: 'CALLER' | 'AI' | 'SYSTEM'; text: string; at: string }[];
+}
+
+export interface RelatedIncident {
+  number: string; shortDescription: string; state: TicketState | null; priority: string | null; group: string | null;
+  assignee: string | null; resolvedAt: string | null;
+}
+
+export interface CallSummary { summary: string; incidents: RelatedIncident[]; at: string; model: string }
+
+export interface PinStatus { set: boolean; setAt: string | null; lockedUntil: string | null }
 
 export interface Triage {
   category: Category;
@@ -874,6 +914,60 @@ export class Api {
   }
   inbox(all = false) {
     return firstValueFrom(this.http.get<InboxMessage[]>(`/api/me/inbox?all=${all}`));
+  }
+  startCall(phone: boolean) {
+    return firstValueFrom(this.http.post<Call>('/api/calls', { phone }));
+  }
+  call(id: string) {
+    return firstValueFrom(this.http.get<Call>(`/api/calls/${encodeURIComponent(id)}`));
+  }
+  callSay(id: string, text: string) {
+    return firstValueFrom(this.http.post<Call>(`/api/calls/${encodeURIComponent(id)}/say`, { text }));
+  }
+  callKeypad(id: string, digits: string) {
+    return firstValueFrom(this.http.post<Call>(`/api/calls/${encodeURIComponent(id)}/keypad`, { digits }));
+  }
+  interactions(ticket?: string) {
+    return firstValueFrom(this.http.get<Call[]>(`/api/calls${ticket ? '?ticket=' + encodeURIComponent(ticket) : ''}`));
+  }
+  callRelated(id: string) {
+    return firstValueFrom(this.http.get<RelatedIncident[]>(`/api/calls/${encodeURIComponent(id)}/related`));
+  }
+  summarizeCall(id: string) {
+    return firstValueFrom(this.http.post<CallSummary>(`/api/calls/${encodeURIComponent(id)}/summary`, null));
+  }
+  voiceSample(voice: string, speed: number) {
+    return firstValueFrom(this.http.get(`/api/calls/voices/sample?voice=${encodeURIComponent(voice)}&speed=${speed}`, { responseType: 'arraybuffer' }));
+  }
+  callSpeechParts(id: string, turn: number) {
+    return firstValueFrom(this.http.get<{ parts: number }>(`/api/calls/${encodeURIComponent(id)}/turns/${turn}/parts`));
+  }
+  voiceAvailable() {
+    return firstValueFrom(this.http.get<{ available: boolean }>('/api/calls/voice'));
+  }
+  /** Recorded speech: transcribed locally, then handled like typed words. */
+  callAudio(id: string, wav: Blob) {
+    return firstValueFrom(this.http.post<{ heard: string; millis: number; call: Call }>(
+      `/api/calls/${encodeURIComponent(id)}/audio`, wav, { headers: { 'Content-Type': 'audio/wav' } }));
+  }
+  callSpeech(id: string, turn: number, part?: number) {
+    const q = part === undefined ? '' : `?part=${part}`;
+    return firstValueFrom(this.http.get(`/api/calls/${encodeURIComponent(id)}/turns/${turn}/speech${q}`, { responseType: 'arraybuffer' }));
+  }
+  hangUp(id: string) {
+    return firstValueFrom(this.http.post<Call>(`/api/calls/${encodeURIComponent(id)}/hangup`, null));
+  }
+  uploadAvatar(photo: Blob) {
+    return firstValueFrom(this.http.post<{ avatar: string }>('/api/me/avatar', photo, { headers: { 'Content-Type': photo.type || 'image/jpeg' } }));
+  }
+  removeAvatar() {
+    return firstValueFrom(this.http.delete<{ removed: boolean }>('/api/me/avatar'));
+  }
+  pinStatus() {
+    return firstValueFrom(this.http.get<PinStatus>('/api/me/pin'));
+  }
+  setPin(pin: string) {
+    return firstValueFrom(this.http.post<PinStatus>('/api/me/pin', { pin }));
   }
   unreadMail() {
     return firstValueFrom(this.http.get<{ count: number }>('/api/me/inbox/unread'));

@@ -6,3 +6,8 @@ frontend/.angular/
 .DS_Store
 .idea/
 *.iml
+voice/.venv/
+voice/models/
+voice/voice.log
+voice/voice.pid
+voice/.venv-chatterbox/
