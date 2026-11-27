@@ -366,6 +366,8 @@ public class EvaluationService {
                         s -> s.incidents.rerankEnabled = !s.incidents.rerankEnabled),
                 new Ablation("recency", "recency ranking", s -> s.incidents.recencyEnabled,
                         s -> s.incidents.recencyEnabled = !s.incidents.recencyEnabled),
+                new Ablation("changes", "change awareness", s -> s.incidents.changeAwareEnabled,
+                        s -> s.incidents.changeAwareEnabled = !s.incidents.changeAwareEnabled),
                 new Ablation("metadata", "metadata matching", s -> s.incidents.metadataMode != AppSettings.MetadataMode.OFF,
                         s -> s.incidents.metadataMode = s.incidents.metadataMode == AppSettings.MetadataMode.OFF
                                 ? AppSettings.MetadataMode.BOOST : AppSettings.MetadataMode.OFF),

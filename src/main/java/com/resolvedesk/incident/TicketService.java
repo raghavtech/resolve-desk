@@ -146,15 +146,30 @@ public class TicketService {
             index.wipe();
         }
         TicketImporter.Result r = TicketImporter.read(SAMPLE, content, index::nextNumber, clock.get());
-        Instant newest = r.tickets().stream()
-                .map(t -> t.resolvedAt() != null ? t.resolvedAt() : t.openedAt())
-                .max(Instant::compareTo).orElse(clock.get());
-        Duration shift = Duration.between(newest, clock.get().minus(Duration.ofDays(2)));
+        Duration shift = sampleShift(r.tickets(), clock.get());
         List<Ticket> shifted = new ArrayList<>();
         for (Ticket t : r.tickets()) {
             shifted.add(t.withDates(t.openedAt().plus(shift), t.resolvedAt() == null ? null : t.resolvedAt().plus(shift)));
         }
         return write(shifted, r.rows(), r.errors());
+    }
+
+    /** How far the sample's dates move so its newest ticket is two days old. Sample change events move with it. */
+    static Duration sampleShift(List<Ticket> tickets, Instant now) {
+        Instant newest = tickets.stream()
+                .map(t -> t.resolvedAt() != null ? t.resolvedAt() : t.openedAt())
+                .max(Instant::compareTo).orElse(now);
+        return Duration.between(newest, now.minus(Duration.ofDays(2)));
+    }
+
+    /** The same shift, read from the bundled sample without importing it. */
+    static Duration sampleShift(Instant now) {
+        try (InputStream in = new ClassPathResource(SAMPLE).getInputStream()) {
+            String content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return sampleShift(TicketImporter.read(SAMPLE, content, c -> c.prefix + "0000000", now).tickets(), now);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private ImportReport write(List<Ticket> tickets, int rows, List<String> errors) {

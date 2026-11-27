@@ -14,6 +14,7 @@ import { Api, AuthStore, StatusStore } from './api';
             <a routerLink="/dashboard" routerLinkActive="active">Dashboard</a>
             <a routerLink="/tickets" routerLinkActive="active">Tickets</a>
             <a routerLink="/kb" routerLinkActive="active">Knowledge</a>
+            <a routerLink="/changes" routerLinkActive="active">Changes</a>
             <a routerLink="/directory" routerLinkActive="active">Directory</a>
           } @else {
             <a routerLink="/tickets" routerLinkActive="active">My tickets</a>

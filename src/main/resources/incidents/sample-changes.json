@@ -1,0 +1,93 @@
+[
+  {
+    "effectiveAt": "2026-03-01",
+    "title": "Cisco AnyConnect retired, GlobalProtect replaces it",
+    "description": "The AnyConnect gateway was shut down in the 2026 network migration. Remote access now uses GlobalProtect with portal gp.acme.example and Okta SSO.",
+    "product": "VPN",
+    "terms": []
+  },
+  {
+    "effectiveAt": "2025-11-01",
+    "title": "Password resets moved to self-service",
+    "description": "The service desk no longer resets passwords by phone or in Active Directory. Employees reset and unlock their own accounts at login.acme.example.",
+    "product": "Accounts",
+    "terms": []
+  },
+  {
+    "effectiveAt": "2026-03-15",
+    "title": "printsrv01 decommissioned, printing moved to PaperCut",
+    "description": "All printing goes through PaperCut cloud print to the Acme-SecurePrint queue, released by badge at any printer.",
+    "product": "Printing",
+    "terms": []
+  },
+  {
+    "effectiveAt": "2025-09-01",
+    "title": "PST files blocked, Online Archive for every mailbox",
+    "description": "PST archives are blocked by policy. Mail older than two years moves to Online Archive automatically.",
+    "product": "Email",
+    "terms": ["PST", "AutoArchive"]
+  },
+  {
+    "effectiveAt": "2025-06-01",
+    "title": "Duo replaced by Okta Verify",
+    "description": "Two-factor sign-in moved from Duo Mobile to Okta Verify. Employees enroll new phones themselves.",
+    "product": "MFA",
+    "terms": []
+  },
+  {
+    "effectiveAt": "2026-01-15",
+    "title": "CorpWiFi retired, Acme-Secure uses certificate sign-in",
+    "description": "The shared-password CorpWiFi network was turned off. Laptops join Acme-Secure with a certificate from Company Portal or Self Service.",
+    "product": "Wi-Fi",
+    "terms": []
+  },
+  {
+    "effectiveAt": "2025-10-01",
+    "title": "Approved software moved to self-service",
+    "description": "Employees install approved apps from Company Portal or Self Service. Technicians no longer install them remotely.",
+    "product": "Software",
+    "terms": []
+  },
+  {
+    "effectiveAt": "2026-02-01",
+    "title": "filesrv02 migrated to SharePoint",
+    "description": "Department drives moved to SharePoint sites synced through OneDrive. filesrv02 is read-only.",
+    "product": "File shares",
+    "terms": []
+  },
+  {
+    "effectiveAt": "2025-01-01",
+    "title": "Payroll moved from ADP to Workday",
+    "description": "Payslips, tax forms and bank details are self-service in Workday. ADP access ended in June 2025.",
+    "product": "Payroll",
+    "terms": ["ADP"]
+  },
+  {
+    "effectiveAt": "2025-12-15",
+    "title": "New parental leave policy, requested in Workday",
+    "description": "The 2026 policy gives 20 weeks of paid parental leave, requested in Workday. Form HR-PL-01 is retired.",
+    "product": "Leave",
+    "terms": ["parental"]
+  },
+  {
+    "effectiveAt": "2025-03-01",
+    "title": "Tier-1 agents refund duplicate charges directly",
+    "description": "Duplicate charges up to $500 are refunded in the Billing Console without a Finance request.",
+    "product": "Billing",
+    "terms": ["refund"]
+  },
+  {
+    "effectiveAt": "2025-12-01",
+    "title": "v1 API rate limits frozen",
+    "description": "v1 is deprecated and its limits can no longer be raised. Customers move to the v2 API, whose limits admins manage in the Developer Console.",
+    "product": "API",
+    "terms": []
+  },
+  {
+    "effectiveAt": "2026-04-01",
+    "title": "Customer portal moved to app.acme.example",
+    "description": "The portal moved to app.acme.example with new SSO. The legacy user table is no longer used.",
+    "product": "Customer Portal",
+    "terms": []
+  }
+]

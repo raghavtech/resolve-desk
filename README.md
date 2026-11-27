@@ -78,18 +78,33 @@ This follows the advanced RAG pipeline: query rewriting, expansion, hybrid searc
 4. **Fusion.** Reciprocal rank fusion merges all the lists. An incident found by several queries and both retrievers rises to the top.
 5. **Reranking.** The cross-encoder from Settings > Reranking scores the ticket against each candidate's problem and resolution, from 0 to 1.
 6. **Metadata and recency.** `score = relevance × metadata factor × ((1 − w) + w × 0.5^(age / half-life))`. With the defaults (half-life 180 days, weight 0.5), a fix from today keeps all its relevance and a very old one keeps half. Every factor multiplies relevance, so a new but unrelated ticket can never outrank a real match.
-7. **Context compression.** Each incident sends only its problem and resolution, not the description. Then four more steps run:
+7. **Change awareness.** Age is only a guess at whether a fix still works. A **change event** says it outright: "Cisco AnyConnect retired, GlobalProtect replaces it, 2026-03-01". An incident resolved before a change that applies to it keeps only a tenth of its score (Settings > Incident search > Change penalty), however recent it is. In the prompt it's labeled OUTDATED with the change's name, and a current source supersedes it. Articles last updated before a change are flagged for review, not demoted. See [Change events](#change-events).
+8. **Context compression.** Each incident sends only its problem and resolution, not the description. Then four more steps run:
    - Incidents older than a year are labeled MAY BE OUTDATED, and newer ones are labeled current.
    - When a current incident is clearly relevant, outdated ones are left out as superseded.
    - Incidents with nearly the same fix are merged into one entry.
    - Work-log chatter ("Called user, no answer") is removed, and long notes are cut down to their relevant sentences. Numbered steps are always kept.
-8. **Generation.** The model writes cited steps. Any cited number that wasn't retrieved is flagged in the UI, and **Show context sent to the model** shows exactly what the model received.
+9. **Generation.** The model writes cited steps. Any cited number that wasn't retrieved is flagged in the UI, and **Show context sent to the model** shows exactly what the model received.
 
 Answer quality depends mostly on the answer model. With `llama3.2:3b`, the context is right but answers vary from run to run, and the model sometimes adds generic steps. A 7–8B model, set under Settings > Answer generation, follows the context much more closely.
 
 Each suggestion shows the queries and expansion terms that were searched, and how long each stage took. For every incident it shows its relevance, metadata match, recency and final score, whether it moved, and whether it was merged or superseded. When an agent resolves a ticket, it becomes a past incident for future tickets. All of this is tunable under Settings > Incident search.
 
 API: `POST /api/tickets/suggest` (streamed steps, the same format as `/api/ask`), `POST /api/tickets/similar` (ranked incidents only), `POST /api/tickets`, `POST /api/tickets/{number}/resolve`, `POST /api/tickets/import`. Tickets are stored in their own Lucene index under `incidents/` in the data folder, separate from the document library.
+
+## Change events
+
+The **Changes** page records when a tool is replaced or a policy changes. Support staff can see the list, and the IT admin can edit it. Each change has a date it took effect, a title, an optional description, and a scope:
+
+- **Product:** only incidents and articles for this product are affected.
+- **Location:** blank means everywhere; otherwise only that location.
+- **Terms:** optional. Only records that mention one of them are affected, for example "AnyConnect" or "ADP". Terms alone can span products.
+
+A change needs a product or terms, so it can't mark everything as outdated. It applies to incidents resolved before its date, and each row shows how many incidents it affects. **Articles to review** lists published articles last updated before a change that applies to them.
+
+**Load sample changes** adds 13 changes that match the sample tickets, such as AnyConnect → GlobalProtect, ADP → Workday and Duo → Okta Verify. Their dates shift with the sample, so each falls between the old fixes and the newer tickets. The Teams camera fix from 2025 has no change, so it keeps ranking by age alone.
+
+API: `GET /api/changes` (with the number of incidents and articles each affects), `GET /api/changes/stale-articles`, `POST /api/changes` (`{"effectiveAt": "2026-03-01", "title": "...", "product": "VPN", "location": null, "terms": ["AnyConnect"]}`), `PUT/DELETE /api/changes/{id}`, `POST /api/changes/sample`. Changes are stored in `changes.json` in the data folder.
 
 ## Knowledge base
 
@@ -163,7 +178,7 @@ On llama3.2:3b a run takes 15 to 30 seconds, plus about 15 seconds for each rese
 
 The evaluation harness measures the ticket pipeline against a **golden set**: 26 new tickets worded differently from the sample data, in [eval/golden-set.json](src/main/resources/eval/golden-set.json). Each one lists the sources a correct answer should use (grade 2 for the current fix, grade 1 for a related one), the outdated fixes it should avoid, phrases a correct answer contains, phrases from outdated fixes it must not contain, and a reference fix in a senior agent's words. Two of the tickets have no fix at all, so the right answer is to hand them to a person. A third of the tickets leave the product blank, as real ones often do.
 
-Each run builds a **sandbox**: the sample tickets and articles indexed in a temporary folder, using your current settings, Ollama models and reranker. Your own tickets, articles and settings are never read or changed, and every run sees the same corpus.
+Each run builds a **sandbox**: the sample tickets, articles and change events indexed in a temporary folder, using your current settings, Ollama models and reranker. Your own tickets, articles and settings are never read or changed, and every run sees the same corpus.
 
 | Group | Metrics |
 | --- | --- |
@@ -173,7 +188,7 @@ Each run builds a **sandbox**: the sample tickets and articles indexed in a temp
 | Context | Recall (current fixes that reached the prompt), precision, whether an outdated source reached it, and its size |
 | Answers | Citation validity (cited numbers that were retrieved), citation relevance, cites an outdated source, step coverage, forbidden outdated steps, correct hand-off, and an LLM-as-judge grade from 1 to 5 |
 
-**Ablations** switch one stage at a time the other way from your settings and show each metric's change from the baseline. The stages are rewriting, expansion, reranking, recency, metadata matching, compression, superseding outdated incidents, and article priority. Each ticket is rewritten once per run and the rewrites are reused by every variant, so a change comes only from the stage that was switched. Answers are generated for the baseline only, unless you pass `answerAblations`.
+**Ablations** switch one stage at a time the other way from your settings and show each metric's change from the baseline. The stages are rewriting, expansion, reranking, recency, change awareness, metadata matching, compression, superseding outdated incidents, and article priority. The sandbox loads the sample change events too. Each ticket is rewritten once per run and the rewrites are reused by every variant, so a change comes only from the stage that was switched. Answers are generated for the baseline only, unless you pass `answerAblations`.
 
 Run it from Maven (it needs Ollama, and takes a few minutes with answers):
 

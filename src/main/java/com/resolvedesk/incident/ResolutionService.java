@@ -187,8 +187,9 @@ public class ResolutionService {
     record Context(String text, List<String> used, Map<String, List<String>> sameFix, Map<String, String> supersededBy,
                    boolean trimmed, int charsBefore, int merged, int dropped) {}
 
+    /** Resolved before a change that applies to it, or older than the outdated-after age. */
     static boolean outdated(IncidentSearchResult.Hit h, AppSettings.Incidents cfg) {
-        return cfg.outdatedAfterDays > 0 && h.ageDays() > cfg.outdatedAfterDays;
+        return h.change() != null || cfg.outdatedAfterDays > 0 && h.ageDays() > cfg.outdatedAfterDays;
     }
 
     private static final Pattern CITED = Pattern.compile("\\b[A-Z]{2,4}\\d{4,}\\b");
@@ -260,7 +261,10 @@ public class ResolutionService {
                     + "\nTitle: " + a.title()
                     + (a.symptoms() == null ? "" : "\nApplies when: " + a.symptoms())
                     + (a.cause() == null ? "" : "\nCause: " + a.cause())
-                    + "\nSteps:\n" + a.steps();
+                    + "\nSteps:\n" + a.steps()
+                    + (a.change() == null ? "" : "\n(This article was last updated before the change \""
+                            + a.change().title() + "\" on " + DAY.format(a.change().effectiveAt())
+                            + ". Prefer a current incident where they disagree.)");
             out.append(clip(block, kc.maxArticleChars)).append("\n\n");
             used.add(a.number());
         }
@@ -295,21 +299,24 @@ public class ResolutionService {
         }
         hits = eligible;
         Map<String, String> supersededBy = new LinkedHashMap<>();
-        if (cfg.supersedeOutdated && cfg.outdatedAfterDays > 0) {
+        if (cfg.supersedeOutdated) {
+            // Age only suggests a fix is outdated, so it takes a clearly relevant current source to replace it. A
+            // recorded change says so outright, so any current source that made it this far is enough.
             String current = hits.stream()
                     .filter(h -> !outdated(h, cfg) && h.relevance() >= cfg.supersedeMinRelevance)
                     .map(IncidentSearchResult.Hit::number).findFirst().orElse(coveringArticle);
-            if (current != null) {
-                List<IncidentSearchResult.Hit> kept = new ArrayList<>();
-                for (IncidentSearchResult.Hit h : hits) {
-                    if (outdated(h, cfg)) {
-                        supersededBy.put(h.number(), current);
-                    } else {
-                        kept.add(h);
-                    }
+            String anyCurrent = current != null ? current : hits.stream().filter(h -> !outdated(h, cfg))
+                    .map(IncidentSearchResult.Hit::number).findFirst().orElse(null);
+            List<IncidentSearchResult.Hit> kept = new ArrayList<>();
+            for (IncidentSearchResult.Hit h : hits) {
+                String by = h.change() != null ? anyCurrent : outdated(h, cfg) ? current : null;
+                if (by != null) {
+                    supersededBy.put(h.number(), by);
+                } else {
+                    kept.add(h);
                 }
-                hits = kept;
             }
+            hits = kept;
         }
         int before = 0;
         for (IncidentSearchResult.Hit h : hits.subList(0, Math.min(maxIncidents, hits.size()))) {
@@ -363,7 +370,9 @@ public class ResolutionService {
     }
 
     private static String header(IncidentSearchResult.Hit h, AppSettings.Incidents cfg) {
-        String label = cfg.outdatedAfterDays <= 0 ? "" : outdated(h, cfg) ? ", MAY BE OUTDATED" : ", current";
+        String label = h.change() != null
+                ? ", OUTDATED: resolved before the change \"" + h.change().title() + "\" on " + DAY.format(h.change().effectiveAt())
+                : cfg.outdatedAfterDays <= 0 ? "" : outdated(h, cfg) ? ", MAY BE OUTDATED" : ", current";
         return "[" + h.number() + "] " + h.category() + ", resolved " + DAY.format(h.resolvedAt())
                 + " (" + age(h.ageDays()) + label + ")"
                 + (h.assignmentGroup() == null ? "" : ", group " + h.assignmentGroup())

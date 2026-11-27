@@ -50,6 +50,8 @@ import java.util.function.Supplier;
  *   <li>Reranking: one cross-encoder pass scores the ticket against every candidate from both sources.</li>
  *   <li>Metadata boost and recency: relevance is scaled by how well product, location and group match, and by
  *       how recently the incident was resolved or the article was updated (see {@link Recency}).</li>
+ *   <li>Change awareness: an incident resolved before a change event that applies to it (see {@link ChangeEvent})
+ *       keeps only a small share of its score. Articles updated before one are flagged, not demoted.</li>
  * </ol>
  * Context compression and generation follow in {@link ResolutionService}.
  */
@@ -63,16 +65,19 @@ public class IncidentSearchService {
     private final OllamaClient ollama;
     private final CrossEncoderReranker reranker;
     private final QueryRewriter rewriter;
+    private final ChangeService changes;
     private Supplier<Instant> clock = Instant::now;
 
     public IncidentSearchService(SettingsService settings, IncidentIndex index, KnowledgeIndex knowledge,
-                                 OllamaClient ollama, CrossEncoderReranker reranker, QueryRewriter rewriter) {
+                                 OllamaClient ollama, CrossEncoderReranker reranker, QueryRewriter rewriter,
+                                 ChangeService changes) {
         this.settings = settings;
         this.index = index;
         this.knowledge = knowledge;
         this.ollama = ollama;
         this.reranker = reranker;
         this.rewriter = rewriter;
+        this.changes = changes;
     }
 
     /** For tests that need a fixed "today". */
@@ -101,6 +106,7 @@ public class IncidentSearchService {
         double ageDays;
         double recency = 1;
         double score;
+        ChangeEvent change;
 
         Candidate(int doc) {
             this.doc = doc;
@@ -177,7 +183,7 @@ public class IncidentSearchService {
         boolean rerank = q.rerank() != null ? q.rerank() : ic.rerankEnabled;
         boolean recency = q.recency() != null ? q.recency() : ic.recencyEnabled;
         var scoring = new IncidentSearchResult.Scoring(rerank, recency, ic.recencyHalfLifeDays, ic.recencyWeight,
-                ic.maxAgeDays, ic.metadataMode.name(), ic.metadataWeight);
+                ic.maxAgeDays, ic.metadataMode.name(), ic.metadataWeight, ic.changeAwareEnabled, ic.changeWeight);
         // Each store is read under its own lock. Either may be empty, and the search runs on whatever exists.
         IncidentSearchResult r = index.withSearcher(null, incidents -> withKnowledge(q, cfg, rerank, recency, scoring, incidents));
         return r != null ? r : withKnowledge(q, cfg, rerank, recency, scoring, null);
@@ -335,10 +341,11 @@ public class IncidentSearchService {
         // 6. Metadata boost and recency. Both multiply relevance, so neither can promote an unrelated record.
         long t = System.currentTimeMillis();
         boolean boost = ic.metadataMode == AppSettings.MetadataMode.BOOST && !metadata.isEmpty();
+        List<ChangeEvent> changeEvents = ic.changeAwareEnabled ? changes.all() : List.of();
         int movedIncidents = score(incidents, metadata, boost, recency, ic.minRelevance, ic.metadataWeight,
-                ic.recencyHalfLifeDays, ic.recencyWeight, now, topK);
+                ic.recencyHalfLifeDays, ic.recencyWeight, now, topK, changeEvents, ic.changeWeight);
         int movedArticles = score(articles, metadata, boost, recency, ic.minRelevance, ic.metadataWeight,
-                kc.recencyHalfLifeDays, kc.recencyWeight, now, kc.topK);
+                kc.recencyHalfLifeDays, kc.recencyWeight, now, kc.topK, changeEvents, 0);
         if (boost || recency) {
             List<String> parts = new ArrayList<>();
             if (boost) {
@@ -351,6 +358,13 @@ public class IncidentSearchService {
             trace.add(new SearchResult.Stage(boost && recency ? "Metadata + recency" : boost ? "Metadata boost" : "Recency",
                     incidents.size() + articles.size(), System.currentTimeMillis() - t, String.join(", ", parts)));
         }
+        if (!changeEvents.isEmpty()) {
+            long before = incidents.stream().filter(c -> c.change != null).count();
+            long stale = articles.stream().filter(c -> c.change != null).count();
+            trace.add(new SearchResult.Stage("Change-aware", (int) before, 0, changeEvents.size() + " changes, "
+                    + before + " incidents resolved before one (score × " + fmt(1 - ic.changeWeight) + ")"
+                    + (stale == 0 ? "" : ", " + stale + " articles updated before one")));
+        }
 
         List<IncidentSearchResult.Hit> hits = new ArrayList<>();
         for (int i = 0; i < Math.min(topK, incidents.size()); i++) {
@@ -359,7 +373,8 @@ public class IncidentSearchService {
             hits.add(new IncidentSearchResult.Hit(i + 1, c.relevanceRank, k.number(), k.category(), k.shortDescription(),
                     k.description(), k.resolution(), k.assignmentGroup(), k.product(), k.location(), k.openedAt(),
                     k.resolvedAt(), c.ageDays, c.keywordRank, c.vectorRank, c.vectorScore, c.matchedQueries,
-                    c.expansionMatch, c.fused, c.rerankScore, c.relevance, c.metadataMatch, c.recency, c.score));
+                    c.expansionMatch, c.fused, c.rerankScore, c.relevance, c.metadataMatch, c.recency, c.score,
+                    IncidentSearchResult.ChangeRef.of(c.change)));
         }
         List<IncidentSearchResult.ArticleHit> articleHits = new ArrayList<>();
         for (int i = 0; i < Math.min(kc.topK, articles.size()); i++) {
@@ -368,7 +383,8 @@ public class IncidentSearchService {
             articleHits.add(new IncidentSearchResult.ArticleHit(i + 1, c.relevanceRank, a.number(), a.category(),
                     a.title(), a.symptoms(), a.cause(), a.steps(), a.keywords(), a.product(), a.location(),
                     a.updatedAt(), c.ageDays, c.keywordRank, c.vectorRank, c.matchedQueries, c.expansionMatch,
-                    c.fused, c.rerankScore, c.relevance, c.metadataMatch, c.recency, c.score));
+                    c.fused, c.rerankScore, c.relevance, c.metadataMatch, c.recency, c.score,
+                    IncidentSearchResult.ChangeRef.of(c.change)));
         }
         IncidentSearchResult.Coverage coverage = noCoverage;
         if (articleSearcher != null) {
@@ -447,9 +463,13 @@ public class IncidentSearchService {
         return vectors;
     }
 
+    /**
+     * @param changes      change events to check, empty when change awareness is off
+     * @param changeWeight how much of the score a change takes away; 0 flags without demoting, as for articles
+     */
     private static int score(List<Candidate> candidates, Metadata metadata, boolean boost, boolean recency,
                              double minRelevance, double metadataWeight, double halfLife, double recencyWeight,
-                             Instant now, int topK) {
+                             Instant now, int topK, List<ChangeEvent> changes, double changeWeight) {
         candidates.removeIf(c -> c.relevance < minRelevance);
         candidates.sort(Comparator.comparingDouble((Candidate c) -> c.relevance).reversed());
         for (int i = 0; i < candidates.size(); i++) {
@@ -470,8 +490,17 @@ public class IncidentSearchService {
             if (recency) {
                 c.score = Recency.combine(c.score, c.recency, recencyWeight);
             }
+            if (!changes.isEmpty()) {
+                c.change = c.ticket != null
+                        ? ChangeEvent.first(changes, ch -> ch.outdates(c.ticket))
+                        : ChangeEvent.first(changes, ch -> ch.outdates(c.article));
+                if (c.change != null) {
+                    c.score *= 1 - changeWeight;
+                }
+            }
         }
-        if (!boost && !recency) {
+        boolean demoted = changeWeight > 0 && candidates.stream().anyMatch(c -> c.change != null);
+        if (!boost && !recency && !demoted) {
             return 0;
         }
         candidates.sort(Comparator.comparingDouble((Candidate c) -> c.score).reversed()

@@ -261,6 +261,14 @@ public class AppSettings {
         @DecimalMin("0") @DecimalMax("1") public double recencyWeight = 0.5;
         @Min(0) @Max(36500) public int maxAgeDays = 0;
 
+        /**
+         * Change events (a tool replaced, a policy rewritten) mark incidents resolved before them as outdated, so
+         * their score keeps only {@code 1 - changeWeight}, they're labeled in the prompt, and a current source
+         * supersedes them. Time decay only guesses at change; this uses the change itself.
+         */
+        public boolean changeAwareEnabled = true;
+        @DecimalMin("0") @DecimalMax("1") public double changeWeight = 0.9;
+
         @Min(1) @Max(100) public int topK = 8;
         @Min(1) @Max(20) public int contextIncidents = 4;
         @Min(200) @Max(200000) public int maxContextChars = 12000;
@@ -306,7 +314,8 @@ public class AppSettings {
                 current or MAY BE OUTDATED. Current incidents reflect today's tools and policies, so present their \
                 steps without warnings. When a current incident covers the same problem as an outdated one, follow \
                 only the current one. Use an outdated incident only when no current incident applies, and then say \
-                that its steps may no longer work.
+                that its steps may no longer work. An incident labeled OUTDATED was resolved before a named change \
+                to the tools or policy, so never present its steps as the fix; at most mention what changed.
                 If neither the knowledge articles nor the past incidents describe the same problem, reply only with: \
                 No knowledge article or similar resolved incident was found. This ticket needs an agent.
                 Otherwise write a one-sentence summary of the likely cause, then numbered resolution steps the employee \

@@ -99,10 +99,10 @@ class EvaluationHarnessTest {
         EvalReport.Variant rerank = variant(r, "rerank");
         assertThat(rerank.skipped()).isTrue();
 
-        // The ablations measure what the design claims: recency puts current fixes first, compression shortens the
-        // prompt, and article priority keeps loosely related incidents out of it.
-        assertThat(variant(r, "recency").label()).isEqualTo("Without recency ranking");
-        assertThat(variant(r, "recency").delta().get("incidents.currentFirst")).isNegative();
+        // The ablations measure what the design claims: change events push outdated fixes out of the top results,
+        // compression shortens the prompt, and article priority keeps loosely related incidents out of it.
+        assertThat(variant(r, "changes").label()).isEqualTo("Without change awareness");
+        assertThat(variant(r, "changes").delta().get("incidents.stale@5")).isPositive();
         assertThat(variant(r, "compression").delta().get("context.chars")).isPositive();
         assertThat(variant(r, "articlePriority").delta().get("context.precision")).isNegative();
         assertThat(variant(r, "supersede").skipped()).isFalse();

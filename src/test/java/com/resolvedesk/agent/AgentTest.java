@@ -4,6 +4,7 @@ import com.resolvedesk.config.AppSettings;
 import com.resolvedesk.config.SettingsService;
 import com.resolvedesk.incident.Article;
 import com.resolvedesk.incident.IncidentIndex;
+import com.resolvedesk.incident.ChangeService;
 import com.resolvedesk.incident.IncidentSearchService;
 import com.resolvedesk.incident.KnowledgeIndex;
 import com.resolvedesk.incident.KnowledgeService;
@@ -116,7 +117,8 @@ class AgentTest {
         index = new IncidentIndex(settings, ollama);
         kb = new KnowledgeIndex(settings, ollama);
         CrossEncoderReranker reranker = new CrossEncoderReranker(new RerankerModels(settings));
-        IncidentSearchService search = new IncidentSearchService(settings, index, kb, ollama, reranker, new QueryRewriter(ollama));
+        IncidentSearchService search = new IncidentSearchService(settings, index, kb, ollama, reranker, new QueryRewriter(ollama),
+                new ChangeService(settings, index, kb));
         tickets = new TicketService(index);
         journal = new TicketJournal(settings);
         directory = new Directory(settings);
@@ -676,7 +678,8 @@ class AgentTest {
     void triageFallsBackToRulesAndKeepsSubCategoriesInTheTaxonomy() {
         ollama.triage = "{\"category\": \"IT\", \"subCategory\": \"Quantum flux\", \"impact\": \"team\", \"urgency\": \"high\"}";
         TriageService triage = new TriageService(settings, new IncidentSearchService(settings, index, kb, ollama,
-                new CrossEncoderReranker(new RerankerModels(settings)), new QueryRewriter(ollama)), ollama);
+                new CrossEncoderReranker(new RerankerModels(settings)), new QueryRewriter(ollama),
+                new ChangeService(settings, index, kb)), ollama);
         TriageService.Triage tr = triage.predict("VPN is down for our whole team", null, null);
         // Not in the list, so the keyword rules decide.
         assertThat(tr.subCategory()).isEqualTo("Network & VPN");

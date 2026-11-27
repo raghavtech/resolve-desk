@@ -32,7 +32,10 @@ Build a golden set of tickets, each with the sources a correct answer should use
 
 ## 2. Smarter recency
 
-### Change-aware decay
+### Change-aware decay (done)
+
+Implemented: `ChangeEvent`, `ChangeService`, the Changes page, and the "changes" ablation. See "Change events" in the
+README. Location scoping and terms are supported; stale articles are listed for review but not auto-drafted yet.
 
 Time decay stands in for "the environment changed". Model the changes directly.
 

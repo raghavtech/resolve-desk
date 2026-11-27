@@ -77,6 +77,8 @@ export const GROUPS: Group[] = [
       n('incidents.recencyHalfLifeDays', 'Recency half-life', 'An incident loses half of its recency credit every this many days.', 1, 36500, 1, 'days', (c) => c.incidents.recencyEnabled),
       n('incidents.recencyWeight', 'Recency weight', 'How much recency affects the score. At 0.5, a very old incident keeps half its relevance. At 1, the oldest incidents drop to zero. At 0, recency is ignored.', 0, 1, 0.05, undefined, (c) => c.incidents.recencyEnabled),
       n('incidents.maxAgeDays', 'Ignore incidents older than', 'Hard cutoff on resolution age. 0 keeps everything.', 0, 36500, 30, 'days'),
+      t('incidents.changeAwareEnabled', 'Change-aware ranking', 'Incidents resolved before a recorded change (a tool replaced, a policy rewritten) that applies to them rank lower and are marked outdated for the AI, however recent they are. Record changes on the Changes page.'),
+      n('incidents.changeWeight', 'Change penalty', 'How much of its score an incident from before a change loses. At 0.9 it keeps a tenth. At 1 it drops to zero, so it only appears when nothing else matches.', 0, 1, 0.05, undefined, (c) => c.incidents.changeAwareEnabled),
       n('incidents.topK', 'Incidents to show', 'Similar incidents listed on a ticket.', 1, 100),
       n('incidents.contextIncidents', 'Incidents in the prompt', 'How many top incidents the model reads to write the steps.', 1, 20),
       n('incidents.maxContextChars', 'Context budget', 'Upper limit on incident text in the prompt.', 200, 200000, 100, 'chars'),

@@ -2,6 +2,7 @@ package com.resolvedesk.eval;
 
 import com.resolvedesk.config.AppSettings;
 import com.resolvedesk.config.SettingsService;
+import com.resolvedesk.incident.ChangeService;
 import com.resolvedesk.incident.IncidentIndex;
 import com.resolvedesk.incident.IncidentSearchService;
 import com.resolvedesk.incident.KnowledgeIndex;
@@ -27,7 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 /**
- * A throwaway copy of the pipeline over the bundled sample tickets and articles, in its own temporary folder. The
+ * A throwaway copy of the pipeline over the bundled sample tickets, articles and change events, in its own
+ * temporary folder. The
  * app's own tickets, articles and settings are never touched, and every run sees the same corpus. Ollama and the
  * reranker are the app's own, so the models being measured are the ones in use.
  */
@@ -38,6 +40,7 @@ final class Sandbox implements AutoCloseable {
     final SettingsService settings;
     final IncidentIndex incidents;
     final KnowledgeIndex knowledge;
+    final ChangeService changes;
     final IncidentSearchService search;
     final ResolutionService resolution;
     final List<String> warnings = new ArrayList<>();
@@ -48,8 +51,9 @@ final class Sandbox implements AutoCloseable {
         settings.update(copy(base));
         this.incidents = new IncidentIndex(settings, ollama);
         this.knowledge = new KnowledgeIndex(settings, ollama);
+        this.changes = new ChangeService(settings, incidents, knowledge);
         this.search = new IncidentSearchService(settings, incidents, knowledge, ollama, reranker,
-                new CachingRewriter(ollama));
+                new CachingRewriter(ollama), changes);
         this.resolution = new ResolutionService(settings, search, ollama, reranker);
     }
 
@@ -65,6 +69,8 @@ final class Sandbox implements AutoCloseable {
                 KnowledgeService.ImportReport k = new KnowledgeService(s.settings, s.knowledge, s.incidents, s.search,
                         ollama).importSample();
                 k.errors().forEach(e -> s.warnings.add("Sample articles: " + e));
+                ChangeService.ImportReport c = s.changes.importSample();
+                c.errors().forEach(e -> s.warnings.add("Sample changes: " + e));
             } catch (RuntimeException e) {
                 s.close();
                 throw e;

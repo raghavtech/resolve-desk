@@ -203,6 +203,9 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
                     @if (res.knowledge.covered && res.knowledge.bestArticle === a.number) {
                       <span class="tag ok">Covers this issue</span>
                     }
+                    @if (a.change; as ch) {
+                      <span class="tag warn" [title]="'Last updated before this change on ' + (ch.effectiveAt | date: 'mediumDate') + '. Still used, but the AI is told to prefer a current incident where they disagree.'">Review: changed since</span>
+                    }
                   </div>
                   <div class="hit-path muted">
                     Knowledge article · published · updated {{ a.updatedAt | date: 'mediumDate' }} ({{ age(a.ageDays) }}){{ a.product ? ' · ' + a.product : '' }}
@@ -255,6 +258,9 @@ const CITE = /\[(?:[A-Za-z][a-z]*(?:\s+[a-z]+)*\s+)?((?:[A-Z]{2,4}\d{4,})(?:\s*,
                     <span class="tag plain" title="A published article covers this issue, so the answer follows the article. Change this under Settings > Knowledge base > Article priority.">Held back: article covers this</span>
                   } @else if (stats()?.supersededBy?.[h.number]; as by) {
                     <span class="tag warn" title="Outdated, and a current incident covers the same problem, so it was left out of the answer">Superseded by {{ by }}</span>
+                  }
+                  @if (h.change; as ch) {
+                    <span class="tag warn" [title]="'Resolved before this change on ' + (ch.effectiveAt | date: 'mediumDate') + ', so its score keeps ' + (1 - res.scoring.changeWeight).toFixed(2) + ' and the AI is told not to present it as the fix'">Before change: {{ ch.title }}</span>
                   }
                   @if (res.scoring.recency && h.relevanceRank > h.rank) {
                     <span class="tag ok" title="Recency moved this up">↑ from #{{ h.relevanceRank }}</span>

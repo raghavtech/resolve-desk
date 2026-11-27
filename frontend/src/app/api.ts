@@ -353,6 +353,31 @@ export interface IncidentQuery {
   assignmentGroup?: string;
 }
 
+export interface ChangeRef { id: string; title: string; effectiveAt: string }
+
+export interface ChangeEvent {
+  id: string;
+  effectiveAt: string;
+  title: string;
+  description: string | null;
+  product: string | null;
+  location: string | null;
+  terms: string[];
+  createdAt: string;
+  createdBy: string | null;
+}
+
+export interface ChangeInput {
+  effectiveAt: string;
+  title: string;
+  description?: string;
+  product?: string;
+  location?: string;
+  terms?: string[];
+}
+
+export interface StaleArticle { number: string; title: string; product: string | null; updatedAt: string; change: ChangeEvent }
+
 export interface IncidentHit {
   rank: number;
   relevanceRank: number;
@@ -378,6 +403,8 @@ export interface IncidentHit {
   metadataMatch: number | null;
   recency: number;
   score: number;
+  /** The change event that makes this outdated: resolved, or for an article last updated, before it. */
+  change: ChangeRef | null;
 }
 
 export type ArticleState = 'DRAFT' | 'REVIEW' | 'PUBLISHED' | 'RETIRED';
@@ -449,6 +476,8 @@ export interface ArticleHit {
   metadataMatch: number | null;
   recency: number;
   score: number;
+  /** The change event that makes this outdated: resolved, or for an article last updated, before it. */
+  change: ChangeRef | null;
 }
 
 export interface Coverage {
@@ -482,6 +511,8 @@ export interface IncidentResult {
     maxAgeDays: number;
     metadataMode: 'BOOST' | 'FILTER' | 'OFF';
     metadataWeight: number;
+    changeAware: boolean;
+    changeWeight: number;
   };
   totalMillis: number;
 }
@@ -735,6 +766,27 @@ export class Api {
   }
   dashboard(days = 14) {
     return firstValueFrom(this.http.get<Dashboard>(`/api/dashboard?days=${days}`));
+  }
+  changes() {
+    return firstValueFrom(this.http.get<{ change: ChangeEvent; incidents: number; articles: number }[]>('/api/changes'));
+  }
+  staleArticles() {
+    return firstValueFrom(this.http.get<StaleArticle[]>('/api/changes/stale-articles'));
+  }
+  createChange(c: ChangeInput) {
+    return firstValueFrom(this.http.post<ChangeEvent>('/api/changes', c));
+  }
+  updateChange(id: string, c: ChangeInput) {
+    return firstValueFrom(this.http.put<ChangeEvent>(`/api/changes/${encodeURIComponent(id)}`, c));
+  }
+  deleteChange(id: string) {
+    return firstValueFrom(this.http.delete<unknown>(`/api/changes/${encodeURIComponent(id)}`));
+  }
+  deleteAllChanges() {
+    return firstValueFrom(this.http.delete<unknown>('/api/changes'));
+  }
+  sampleChanges() {
+    return firstValueFrom(this.http.post<{ imported: number; errors: string[] }>('/api/changes/sample', null));
   }
   evalStatus() {
     return firstValueFrom(this.http.get<{ status: EvalStatus; reports: string[] }>('/api/eval'));

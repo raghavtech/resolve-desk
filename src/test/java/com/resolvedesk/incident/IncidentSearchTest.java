@@ -33,6 +33,7 @@ class IncidentSearchTest {
     TicketService tickets;
     KnowledgeIndex kb;
     KnowledgeService knowledge;
+    ChangeService changes;
     /** The search clock. Tests that check expiry move it forward. */
     volatile Instant now = NOW;
 
@@ -87,8 +88,10 @@ class IncidentSearchTest {
         ollama = new FakeOllama(settings);
         index = new IncidentIndex(settings, ollama);
         kb = new KnowledgeIndex(settings, ollama);
+        changes = new ChangeService(settings, index, kb);
+        changes.setClock(() -> now);
         search = new IncidentSearchService(settings, index, kb, ollama,
-                new CrossEncoderReranker(new RerankerModels(settings)), new QueryRewriter(ollama));
+                new CrossEncoderReranker(new RerankerModels(settings)), new QueryRewriter(ollama), changes);
         search.setClock(() -> now);
         tickets = new TicketService(index);
         tickets.setClock(() -> NOW);
@@ -353,7 +356,7 @@ class IncidentSearchTest {
     private static IncidentSearchResult.Hit hit(String number, String resolution, String description, int ageDays) {
         return new IncidentSearchResult.Hit(1, 1, number, Ticket.Category.IT, "VPN", description, resolution, "Net",
                 "VPN", null, NOW, NOW.minus(Duration.ofDays(ageDays)), ageDays, 1, 1, 0.9f, 1, false, 0.03, null, 1,
-                null, 0.2, 0.6);
+                null, 0.2, 0.6, null);
     }
 
     @Test
@@ -382,7 +385,7 @@ class IncidentSearchTest {
     void barelyRelatedIncidentsStayOutOfThePromptButTheBestAlwaysGoesIn() {
         AppSettings.Incidents cfg = new AppSettings.Incidents();
         IncidentSearchResult.Hit weak = new IncidentSearchResult.Hit(2, 2, "INC9", Ticket.Category.IT, "Other", null,
-                "Unrelated fix", null, null, null, NOW, NOW, 0, null, 1, 0.5f, 1, false, 0.01, 0.02f, 0.02, null, 1, 0.02);
+                "Unrelated fix", null, null, null, NOW, NOW, 0, null, 1, 0.5f, 1, false, 0.01, 0.02f, 0.02, null, 1, 0.02, null);
         assertThat(ResolutionService.buildContext(List.of(hit("INC1", "Use GP", null, 5), weak), "vpn", cfg, null).used())
                 .containsExactly("INC1");
         assertThat(ResolutionService.buildContext(List.of(weak), "vpn", cfg, null).used()).containsExactly("INC9");
@@ -598,9 +601,9 @@ class IncidentSearchTest {
         AppSettings.Knowledge kc = new AppSettings.Knowledge();
         var good = new IncidentSearchResult.ArticleHit(1, 1, "KB1", Ticket.Category.IT, "VPN won't connect", "Spins",
                 "AnyConnect retired", "1. Install GP.", List.of(), "VPN", null, NOW, 30, 1, 1, 1, false, 0.03, 0.9f, 0.9,
-                null, 0.9, 0.9);
+                null, 0.9, 0.9, null);
         var weak = new IncidentSearchResult.ArticleHit(2, 2, "KB2", Ticket.Category.IT, "Printers", null, null,
-                "1. Restart.", List.of(), null, null, NOW, 30, null, 2, 1, false, 0.01, 0.01f, 0.01, null, 0.9, 0.01);
+                "1. Restart.", List.of(), null, null, NOW, 30, null, 2, 1, false, 0.01, 0.01f, 0.01, null, 0.9, 0.01, null);
         ResolutionService.ArticleContext a = ResolutionService.buildArticleContext(List.of(good, weak), ic, kc);
         assertThat(a.used()).containsExactly("KB1");
         assertThat(a.text()).contains("[KB1] Knowledge article, published, IT").contains("Applies when: Spins")
@@ -673,5 +676,121 @@ class IncidentSearchTest {
         assertThat(done.assignmentGroup()).isNull();
         assertThat(tickets.resolve(t.number(), new TicketService.Resolution("1. Update it.", "  ")).assignmentGroup()).isNull();
         assertThat(tickets.resolve(t.number(), new TicketService.Resolution("1. Update it.", "EUC")).assignmentGroup()).isEqualTo("EUC");
+    }
+
+
+    // ---- Change events -------------------------------------------------------------------------------------------
+
+    private static ChangeService.Input change(String date, String title, String product, String location, String... terms) {
+        return new ChangeService.Input(date, title, null, product, location, List.of(terms));
+    }
+
+    @Test
+    void aChangeAppliesOnlyToMatchingRecordsFromBeforeIt() {
+        ChangeEvent vpn = ChangeService.build("1", change("2026-03-01", "AnyConnect retired", "VPN", null), NOW, null);
+        Instant before = Instant.parse("2026-02-01T00:00:00Z");
+        Instant after = Instant.parse("2026-04-01T00:00:00Z");
+        assertThat(vpn.outdates(before, " vpn ", "London", "x")).isTrue();
+        assertThat(vpn.outdates(after, "VPN", "London", "x")).isFalse();
+        assertThat(vpn.outdates(before, "Printing", null, "x")).isFalse();
+        assertThat(vpn.outdates(before, null, null, "x")).isFalse();
+
+        ChangeEvent london = ChangeService.build("2", change("2026-03-01", "London printers", "Printing", "London"), NOW, null);
+        assertThat(london.outdates(before, "Printing", "london", "x")).isTrue();
+        assertThat(london.outdates(before, "Printing", "New York", "x")).isFalse();
+        assertThat(london.outdates(before, "Printing", null, "x")).isFalse();
+
+        // Terms alone can cross products, like a payroll provider every HR ticket mentions.
+        ChangeEvent adp = ChangeService.build("3", change("2025-01-01", "ADP to Workday", null, null, "ADP", "iPay"), NOW, null);
+        assertThat(adp.outdates(Instant.parse("2024-01-01T00:00:00Z"), "Benefits", null, "Log in to adp portal")).isTrue();
+        assertThat(adp.outdates(Instant.parse("2024-01-01T00:00:00Z"), "Payroll", null, "Use Workday")).isFalse();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ChangeService.build("4", change("2026-01-01", "Anything", null, null), NOW, null))
+                .hasMessageContaining("product or some terms");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ChangeService.build("5", change("soon", "x", "VPN", null), NOW, null))
+                .hasMessageContaining("date");
+    }
+
+    @Test
+    void aChangeDemotesARecentFixThatTimeDecayWouldKeep() {
+        // Three weeks old and the better text match. The newer fix is only two days younger, so recency alone keeps
+        // the old one on top; the change between them is what tells them apart.
+        index.upsert(List.of(
+                resolved("INC0000001", Ticket.Category.IT, "VPN not connecting from home",
+                        "VPN client fails to connect from home, VPN gateway unreachable", "Reinstall AnyConnect", 21, "VPN", null),
+                resolved("INC0000002", Ticket.Category.IT, "Remote access broken",
+                        "Cannot work from home", "Install GlobalProtect", 19, "VPN", null)));
+        assertThat(vpnQuery().hits()).extracting(IncidentSearchResult.Hit::number).containsExactly("INC0000001", "INC0000002");
+
+        changes.create(change(NOW.minus(Duration.ofDays(20)).toString(), "AnyConnect retired", "VPN", null), "Priya");
+        IncidentSearchResult r = vpnQuery();
+        assertThat(r.hits()).extracting(IncidentSearchResult.Hit::number).containsExactly("INC0000002", "INC0000001");
+        IncidentSearchResult.Hit old = r.hits().get(1);
+        assertThat(old.change().title()).isEqualTo("AnyConnect retired");
+        assertThat(r.hits().get(0).change()).isNull();
+        assertThat(r.trace()).anyMatch(st -> st.name().equals("Change-aware") && st.detail().contains("1 incidents resolved before one"));
+
+        // In the prompt it is labeled with the change and superseded by the current fix, though it's only 21 days old.
+        AppSettings.Incidents ic = new AppSettings.Incidents();
+        ResolutionService.Context c = ResolutionService.buildContext(r.hits(), "vpn", ic, null);
+        assertThat(c.supersededBy()).containsEntry("INC0000001", "INC0000002");
+        // A weakly relevant current fix is enough to replace one a change made obsolete, though not one that is
+        // merely old.
+        IncidentSearchResult.Hit weakCurrent = withRelevance(r.hits().get(0), 0.1);
+        IncidentSearchResult.Hit merelyOld = withRelevance(hit("INC0000003", "Old fix", null, 900), 0.9);
+        ResolutionService.Context weak = ResolutionService.buildContext(List.of(old, weakCurrent, merelyOld), "vpn", ic, null);
+        assertThat(weak.supersededBy()).containsOnlyKeys("INC0000001");
+        assertThat(weak.used()).containsExactly("INC0000002", "INC0000003");
+        ResolutionService.Context only = ResolutionService.buildContext(List.of(old), "vpn", ic, null);
+        assertThat(only.text()).contains("OUTDATED: resolved before the change \"AnyConnect retired\"");
+
+        AppSettings s = settings.get();
+        s.incidents.changeAwareEnabled = false;
+        settings.update(s);
+        assertThat(vpnQuery().hits().get(0).number()).isEqualTo("INC0000001");
+        assertThat(vpnQuery().hits()).allMatch(h -> h.change() == null);
+    }
+
+    private static IncidentSearchResult.Hit withRelevance(IncidentSearchResult.Hit h, double relevance) {
+        return new IncidentSearchResult.Hit(h.rank(), h.relevanceRank(), h.number(), h.category(), h.shortDescription(),
+                h.description(), h.resolution(), h.assignmentGroup(), h.product(), h.location(), h.openedAt(),
+                h.resolvedAt(), h.ageDays(), h.keywordRank(), h.vectorRank(), h.vectorScore(), h.matchedQueries(),
+                h.expansionMatch(), h.fusedScore(), h.rerankScore(), relevance, h.metadataMatch(), h.recency(),
+                h.score(), h.change());
+    }
+
+    @Test
+    void articlesUpdatedBeforeAChangeAreFlaggedNotDemoted() {
+        kb.upsert(List.of(article("KB0000001", Article.State.PUBLISHED, true, "VPN won't connect", "1. Reinstall AnyConnect.", null)));
+        changes.create(change(NOW.minus(Duration.ofDays(5)).toString(), "AnyConnect retired", "VPN", null), "Priya");
+        IncidentSearchResult r = vpnQuery();
+        assertThat(r.articles().get(0).change().title()).isEqualTo("AnyConnect retired");
+        assertThat(r.articles().get(0).score()).isGreaterThan(0.5);
+        assertThat(changes.staleArticles()).extracting(ChangeService.StaleArticle::number).containsExactly("KB0000001");
+        assertThat(ResolutionService.buildArticleContext(r.articles(), new AppSettings.Incidents(), new AppSettings.Knowledge()).text())
+                .contains("last updated before the change \"AnyConnect retired\"");
+    }
+
+    @Test
+    void changesPersistAndTheSampleLinesUpWithTheSampleTickets() throws Exception {
+        ChangeEvent c = changes.create(change("2026-01-05", " Duo  replaced ", "MFA", null, "Duo", "duo", " "), "Priya");
+        assertThat(c.title()).isEqualTo("Duo replaced");
+        assertThat(c.terms()).containsExactly("Duo");
+        assertThat(new ChangeService(settings, index, kb).all()).containsExactly(c);
+        changes.delete(c.id());
+        assertThat(changes.all()).isEmpty();
+
+        tickets.importSample(true);
+        knowledge.importSample();
+        ChangeService.ImportReport r = changes.importSample();
+        assertThat(r.errors()).isEmpty();
+        assertThat(r.imported()).isEqualTo(13);
+        // Every sample change outdates some old fix, never one from after it, and leaves the published articles current.
+        assertThat(changes.listWithImpact()).allMatch(l -> l.incidents() > 0);
+        assertThat(changes.staleArticles()).isEmpty();
+        assertThat(changes.all()).noneMatch(ch -> ch.outdates(index.get("INC0010003")) || ch.outdates(index.get("HRC0010002"))
+                || ch.outdates(index.get("INC0010070")));
+        assertThat(changes.all()).anyMatch(ch -> ch.outdates(index.get("INC0010001")));
+        assertThat(changes.all()).anyMatch(ch -> ch.outdates(index.get("HRC0010001")));
     }
 }
