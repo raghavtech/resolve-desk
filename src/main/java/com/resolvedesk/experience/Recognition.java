@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Whether a ticket looks like one the AI has solved before, and which path it would take. In shadow mode this is
- * only recorded; the full pipeline still runs.
+ * Whether a ticket looks like one the AI has solved before, and which path it takes. In shadow mode this is only
+ * recorded and the full pipeline still runs.
  *
  * @param playbookId the closest playbook, or null when none is familiar enough
  * @param margin     how much closer it is than the runner-up

@@ -217,7 +217,7 @@ public class ResolverAgent {
             step(run, AgentRun.Role.RESOLVER, "Routed to " + group, "Assigned to the AI specialist in " + group
                     + ". If it can't resolve the ticket, one of the group's people takes over.", 0);
 
-            recognise(run, t);
+            Explorer.Hint hint = recognise(run, t);
 
             String conversation = conversation(number);
             started = System.currentTimeMillis();
@@ -226,6 +226,10 @@ public class ResolverAgent {
             IncidentQuery query = new IncidentQuery(t.shortDescription(),
                     replies.isEmpty() ? description : (description + "\n" + replies).trim(), t.category().name(),
                     null, null, null, null, null, t.number(), t.product(), t.location(), null);
+            if (hint != null) {
+                // The playbook already knows what the problem is: no model rewrite, and its title searches alongside.
+                query = query.withoutRewrite().withExtraQueries(List.of(hint.title()));
+            }
             tr.stage("SEARCH");
             // The AI answers the requester, so it searches with their access: it can't learn from, cite or
             // paraphrase a restricted case they couldn't open themselves.
@@ -239,14 +243,16 @@ public class ResolverAgent {
                             : p.usedArticles().size() + " articles and " + p.usedIncidents().size() + " incidents in context"
                             + (r.knowledge().covered() ? "; " + r.knowledge().bestArticle() + " covers this issue" : "; no article covers it")
                             + (p.supersededBy().isEmpty() ? "" : "; " + p.supersededBy().size() + " outdated incidents superseded")
-                            + (r.queries().size() > 1 ? "; " + (r.queries().size() - 1) + " rewritten queries" : ""),
+                            + (hint != null ? "; searched with the playbook's title too, no rewriting"
+                            : r.queries().size() > 1 ? "; " + (r.queries().size() - 1) + " rewritten queries" : ""),
                     System.currentTimeMillis() - started);
 
             started = System.currentTimeMillis();
             tr.stage("EXPLORER");
-            Plan plan = explorer.plan(t, p, conversation, List.of(), cfg, model);
-            tr.decision("Plan", describe(plan), Tracer.map("plan", plan, "conversation", conversation));
-            step(run, AgentRun.Role.EXPLORER, "Wrote a plan", describe(plan), System.currentTimeMillis() - started);
+            Plan plan = explorer.plan(t, p, conversation, List.of(), hint, cfg, model);
+            tr.decision("Plan", describe(plan), Tracer.map("plan", plan, "conversation", conversation, "playbookHint", hint));
+            step(run, AgentRun.Role.EXPLORER, hint == null ? "Wrote a plan" : "Wrote a plan from the playbook", describe(plan),
+                    System.currentTimeMillis() - started);
             started = System.currentTimeMillis();
             String request = (t.problemText() + "\n" + replies).trim();
             tr.stage("CRITIC");
@@ -264,7 +270,25 @@ public class ResolverAgent {
             Critique bestC = c;
             List<String> researched = new ArrayList<>();
             java.util.Set<String> seenSources = new java.util.HashSet<>(p.known());
-            while (run.revisions < cfg.researchLoops && bestC.score() < cfg.autoMinScore && !c.vagueTicket()) {
+            boolean research = true;
+            if (hint != null) {
+                // An Assisted playbook skips research. If its plan still scores too low, the playbook didn't fit this
+                // ticket, so the run researches as usual, without the hint.
+                boolean fellBack = c.score() < cfg.autoMinScore && !c.vagueTicket() && cfg.researchLoops > 0;
+                String note = fellBack ? "The playbook's plan scored " + c.score() + "/5, below " + cfg.autoMinScore
+                        + ", so it didn't fit this ticket. Researching as usual."
+                        : "Research loops skipped: the playbook guided the plan.";
+                run.playbook = new AgentRun.PlaybookUse(run.recognition.playbookId(), hint.title(),
+                        run.recognition.path(), fellBack, note);
+                tr.decision(fellBack ? "Playbook didn't fit: falling back" : "Playbook path: no research", note,
+                        Tracer.map("playbook", run.playbook, "score", c.score(), "autoMinScore", cfg.autoMinScore));
+                step(run, AgentRun.Role.RESOLVER, fellBack ? "The playbook didn't fit" : "Followed the playbook", note, 0);
+                int score = c.score();
+                learn(() -> experience.used(number, experience.playbook(run.recognition.playbookId()),
+                        run.recognition.path(), fellBack, score));
+                research = fellBack;
+            }
+            while (research && run.revisions < cfg.researchLoops && bestC.score() < cfg.autoMinScore && !c.vagueTicket()) {
                 List<String> next = researchQueries(c, researched);
                 tr.stage("RESEARCH " + (run.revisions + 1));
                 tr.decision("Research queries", next.isEmpty() ? "Nothing new to search for" : String.join(" | ", next),
@@ -531,28 +555,43 @@ public class ResolverAgent {
     // ---- Steps of the flow ----
 
     /**
-     * Shadow mode: checks whether the ticket matches a learned playbook and records which path the AI would take.
-     * It changes nothing about this run; the evidence shows how often recognition would have been right.
+     * Checks whether the ticket matches a learned playbook and records which path the AI takes. Returns the playbook
+     * as a hint for an Assisted or Reflex match, or null for the full pipeline. In shadow mode it always returns null;
+     * the evidence shows how often recognition would have been right.
      */
-    private void recognise(AgentRun run, Ticket t) {
+    private Explorer.Hint recognise(AgentRun run, Ticket t) {
         if (experience == null) {
-            return;
+            return null;
         }
         long started = System.currentTimeMillis();
         try {
             com.resolvedesk.experience.Recognition r = experience.recognise(t);
             if (r == null) {
-                return;
+                return null;
             }
             run.recognition = r;
             tracer().stage("RECOGNITION");
             tracer().decision(r.headline(), r.reason(), Tracer.map("recognition", r));
             StringBuilder detail = new StringBuilder(r.reason());
             r.checks().forEach(c -> detail.append(c.ok() ? " ✓ " : " ✗ ").append(c.name()).append(": ").append(c.detail()));
-            detail.append(" Shadow mode: the full pipeline runs anyway.");
+            com.resolvedesk.experience.Playbook pb = r.shadow() || r.path() == com.resolvedesk.experience.Recognition.Path.SLOW
+                    ? null : experience.playbook(r.playbookId());
+            Explorer.Hint hint = pb == null || pb.steps.isEmpty() ? null : new Explorer.Hint(pb.title, pb.successes,
+                    // Who does each step comes from the sources: a small model's labels in the playbook can be wrong.
+                    pb.steps.stream().map(com.resolvedesk.experience.Playbook.Step::text).toList(), List.copyOf(pb.sources));
+            if (r.shadow()) {
+                detail.append(" Shadow mode: the full pipeline runs anyway.");
+            } else if (hint != null && r.path() == com.resolvedesk.experience.Recognition.Path.REFLEX) {
+                // The Reflex fast path comes later; until then a Reflex playbook guides the search like an Assisted one.
+                detail.append(" Following it as Assisted: search without rewriting, plan from the playbook, no research loops.");
+            } else if (hint != null) {
+                detail.append(" Following it: search without rewriting, plan from the playbook, no research loops.");
+            }
             step(run, AgentRun.Role.RESOLVER, r.headline(), detail.toString(), System.currentTimeMillis() - started);
+            return hint;
         } catch (RuntimeException e) {
             log.warn("Recognition failed on {}", t.number(), e);
+            return null;
         }
     }
 
@@ -875,6 +914,10 @@ public class ResolverAgent {
 
     private void save(AgentRun run) {
         run.updatedAt = clock.get();
+        Tracer tr = current.get();
+        if (tr != null) {
+            run.modelCalls = Math.max(run.modelCalls, tr.calls());
+        }
         runs.save(run);
     }
 

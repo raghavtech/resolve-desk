@@ -25,6 +25,7 @@ final class Tracer implements LlmCallListener {
     private final String runId;
     private final Supplier<Instant> clock;
     private volatile String stage = "RUN";
+    private final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
 
     Tracer(AgentTraceStore store, String ticket, String runId, Supplier<Instant> clock) {
         this.store = store;
@@ -41,8 +42,14 @@ final class Tracer implements LlmCallListener {
         return stage;
     }
 
+    /** Model calls made so far in this run. */
+    int calls() {
+        return calls.get();
+    }
+
     @Override
     public void call(String model, String system, String user, int maxTokens, String reply, long millis, String error) {
+        calls.incrementAndGet();
         Map<String, Object> d = new LinkedHashMap<>();
         d.put("model", model);
         d.put("maxTokens", maxTokens);

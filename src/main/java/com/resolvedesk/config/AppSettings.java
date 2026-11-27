@@ -125,6 +125,11 @@ public class AppSettings {
     public static class Playbooks {
         /** Record lessons, build playbooks and recognise tickets against them. */
         public boolean enabled = true;
+        /**
+         * Act on trusted playbooks: an Assisted match searches without query rewriting, plans from the playbook and
+         * skips research loops. Off is shadow mode: the recognition is only recorded and every ticket runs in full.
+         */
+        public boolean act = true;
         /** A resolution not reopened within this many days counts as a fix that held. */
         @Min(1) @Max(90) public int holdDays = 7;
         /** Cosine similarity of problem embeddings from which two tickets count as the same problem. */

@@ -143,9 +143,10 @@ export const GROUPS: Group[] = [
   {
     id: 'playbooks',
     title: 'Playbooks',
-    intro: 'The AI specialist learns from resolved tickets. Each fix that is confirmed or holds becomes a lesson; fixes for the same problem become a playbook, which earns trust from its record. For now recognition runs in shadow mode: it is recorded on each run, and the full pipeline still runs.',
+    intro: 'The AI specialist learns from resolved tickets. Each fix that is confirmed or holds becomes a lesson; fixes for the same problem become a playbook, which earns trust from its record. An Assisted playbook skips query rewriting and research loops; if its plan scores too low, the run researches as usual.',
     fields: [
       t('playbooks.enabled', 'Learn from experience', 'Record lessons, build playbooks and recognise new tickets against them.'),
+      t('playbooks.act', 'Use playbooks', 'On, an Assisted match searches without query rewriting, plans from the playbook and skips research loops. Off is shadow mode: the AI only records which playbook it would have used.', (c) => c.playbooks.enabled),
       n('playbooks.holdDays', 'Hold window', 'A fix not reopened within this long counts as one that held.', 1, 90, 1, 'days', (c) => c.playbooks.enabled),
       n('playbooks.similarity', 'Same-problem similarity', 'Cosine similarity of problem embeddings from which two tickets count as the same problem. Higher makes narrower playbooks.', 0.5, 0.99, 0.01, undefined, (c) => c.playbooks.enabled),
       n('playbooks.margin', 'Clear-match margin', 'How much closer the best playbook must be than the next before the AI trusts its recognition.', 0, 0.5, 0.01, undefined, (c) => c.playbooks.enabled),

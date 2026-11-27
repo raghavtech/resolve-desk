@@ -261,6 +261,9 @@ export interface AgentRun {
   steps: { role: AgentRole; title: string; detail?: string; at: string; millis?: number }[];
   handoff: { group: string; assigneeId: string | null; assigneeName: string | null; reason: string } | null;
   recognition: Recognition | null;
+  /** The playbook this run acted on; fellBack when its plan scored too low and the run researched as usual. */
+  playbook: { id: string; title: string; path: RecognitionPath; fellBack: boolean; note: string } | null;
+  modelCalls: number;
   awaitingReply: boolean;
   error: string | null;
 }
@@ -451,6 +454,8 @@ export interface Lesson {
   verdictAt: string | null;
   recognised: string | null;
   recognisedPath: RecognitionPath | null;
+  usedPlaybook: string | null;
+  fellBack: boolean;
   playbookId: string | null;
   outdatedBy: string | null;
 }
@@ -462,13 +467,14 @@ export interface PlaybookOverview {
     assisted: number; reflex: number; readyForReflex: number; suspended: number; retired: number;
   };
   shadow: { recognitions: number; wouldUse: number; wouldReflex: number; judged: number; agreed: number; agreement: number | null };
+  acted: { runs: number; fellBack: number; judged: number; succeeded: number; successRate: number | null };
   playbooks: Playbook[];
   lastRun: {
     at: string; millis: number; lessons: number; counted: number; outdated: number; playbooks: number; created: number;
     updated: number; suspended: number; distilled: number; error: string | null;
   } | null;
   consolidating: boolean;
-  settings: { enabled: boolean; holdDays: number; minLessons: number; similarity: number; reflexRequiresApproval: boolean;
+  settings: { enabled: boolean; act: boolean; holdDays: number; minLessons: number; similarity: number; reflexRequiresApproval: boolean;
     assistedMinSuccesses: number; reflexMinSuccesses: number; assistedMinRate: number; reflexMinRate: number };
 }
 

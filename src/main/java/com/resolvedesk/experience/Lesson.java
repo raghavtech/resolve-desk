@@ -47,9 +47,13 @@ public class Lesson {
     public Verdict verdict = Verdict.PENDING;
     public Instant resolvedAt;
     public Instant verdictAt;
-    /** The playbook the AI recognised for this ticket before resolving it, in shadow mode. */
+    /** The playbook the AI recognised for this ticket before resolving it, whether or not it acted on it. */
     public String recognised;
     public Recognition.Path recognisedPath;
+    /** The playbook the AI's run acted on, if any. */
+    public String usedPlaybook;
+    /** The playbook's plan scored too low, so the run researched as usual. */
+    public boolean fellBack;
     /** The playbook consolidation put it in, if any. */
     public String playbookId;
     /** A change event that took effect after this fix, so it no longer teaches anything. */

@@ -76,9 +76,15 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
               @if (o.stats.suspended) { · {{ o.stats.suspended }} suspended }</div>
           </div>
           <div class="tile">
-            <div class="k">Tickets recognised (shadow)</div>
+            <div class="k">Solved with a playbook</div>
+            <div class="v">{{ o.acted.runs }}</div>
+            <div class="s">{{ o.acted.fellBack }} fell back to research ·
+              {{ o.acted.successRate === null ? 'none judged yet' : (o.acted.successRate | percent) + ' of ' + o.acted.judged + ' fixed' }}</div>
+          </div>
+          <div class="tile">
+            <div class="k">Tickets recognised</div>
             <div class="v">{{ o.shadow.wouldUse }}</div>
-            <div class="s">of {{ o.shadow.recognitions }} checked; {{ o.shadow.wouldReflex }} would skip the search</div>
+            <div class="s">of {{ o.shadow.recognitions }} checked; {{ o.shadow.wouldReflex }} at Reflex</div>
           </div>
           <div class="tile">
             <div class="k">Recognition right</div>
@@ -92,6 +98,9 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
           </div>
         </div>
         <p class="muted small">
+          {{ o.settings.act
+            ? 'Playbooks are in use: an Assisted match searches without query rewriting, plans from the playbook and skips research loops.'
+            : 'Shadow mode: recognition is recorded, and every ticket runs the full pipeline.' }}
           Reflex approval is <b>{{ o.settings.reflexRequiresApproval ? 'on' : 'off' }}</b>:
           {{ o.settings.reflexRequiresApproval
             ? 'a playbook that qualifies waits for a person to approve it.'
@@ -190,7 +199,9 @@ import { Api, AuthStore, Lesson, Playbook, PlaybookDetail, PlaybookOverview, err
                                         @if (l.outdatedBy) { <div><span class="tag warn" [title]="l.outdatedBy">Before a change</span></div> }
                                       </td>
                                       <td>{{ l.problem }}</td>
-                                      <td>{{ fixedBy(l) }}</td>
+                                      <td>{{ fixedBy(l) }}
+                                        @if (l.usedPlaybook) { <div class="muted">{{ l.fellBack ? 'Playbook tried, then researched' : 'Used ' + l.usedPlaybook }}</div> }
+                                      </td>
                                     </tr>
                                   }
                                 </tbody>

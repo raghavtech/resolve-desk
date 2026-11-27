@@ -73,6 +73,8 @@ public class ExperienceService {
         public List<Playbook> playbooks = new ArrayList<>();
         /** The latest recognition per ticket, made before the ticket was resolved. */
         public Map<String, Recognition> shadow = new LinkedHashMap<>();
+        /** Runs that acted on a playbook, per ticket. */
+        public Map<String, Use> uses = new LinkedHashMap<>();
         public int nextNumber = 1;
         public int sinceConsolidation;
         public Consolidation lastRun;
@@ -94,7 +96,22 @@ public class ExperienceService {
      */
     public record Shadow(int recognitions, int wouldUse, int wouldReflex, int judged, int agreed, Double agreement) {}
 
-    public record Overview(Stats stats, Shadow shadow, List<Playbook> playbooks, Consolidation lastRun,
+    /**
+     * A run that acted on a playbook.
+     *
+     * @param fellBack the plan it guided scored too low, so the run researched as usual without it
+     */
+    public record Use(String playbookId, String title, Recognition.Path path, boolean fellBack, int score, Instant at) {}
+
+    /**
+     * Runs that acted on a playbook and how they turned out.
+     *
+     * @param judged    uses whose ticket now has a verdict
+     * @param succeeded of those, the fix held or was confirmed
+     */
+    public record Acted(int runs, int fellBack, int judged, int succeeded, Double successRate) {}
+
+    public record Overview(Stats stats, Shadow shadow, Acted acted, List<Playbook> playbooks, Consolidation lastRun,
                            boolean consolidating, AppSettings.Playbooks settings) {}
 
     public record Detail(Playbook playbook, List<Lesson> lessons, List<Map.Entry<String, Recognition>> recognitions) {}
@@ -275,6 +292,11 @@ public class ExperienceService {
                 l.recognised = r.playbookId();
                 l.recognisedPath = r.path();
             }
+            Use u = state.uses.get(l.ticket);
+            if (u != null) {
+                l.usedPlaybook = u.playbookId();
+                l.fellBack = u.fellBack();
+            }
             state.lessons.add(l);
             state.sinceConsolidation++;
             kick = state.sinceConsolidation >= cfg().consolidateEvery;
@@ -353,7 +375,7 @@ public class ExperienceService {
                     : String.format(Locale.ROOT, "The closest, \"%s\", is %.2f similar; %.2f is needed.",
                     ranked.get(0).title, sims.get(ranked.get(0)), cfg.similarity);
             return new Recognition(null, null, null, ranked.isEmpty() ? 0 : sims.get(ranked.get(0)), 0, null, List.of(),
-                    Recognition.Path.SLOW, closest, true, now);
+                    Recognition.Path.SLOW, closest, !cfg.act, now);
         }
         Playbook best = ranked.get(0);
         double sim = sims.get(best);
@@ -391,7 +413,7 @@ public class ExperienceService {
                     : "Trusted enough to guide the search: no query rewriting or research loops.";
         }
         return new Recognition(best.id, best.title, best.level, round(sim), round(margin), second == null ? null : second.title,
-                checks, path, reason, true, now);
+                checks, path, reason, !cfg.act, now);
     }
 
     // ---- Consolidation ----
@@ -766,8 +788,27 @@ public class ExperienceService {
             List<Playbook> sorted = ps.stream()
                     .sorted(Comparator.comparing((Playbook p) -> p.status).thenComparing(p -> -p.level.ordinal())
                             .thenComparing(p -> -p.successes).thenComparing(p -> p.id)).toList();
-            return new Overview(stats, shadow(), copy(sorted, Playbook.class), state.lastRun, consolidating.get(), cfg());
+            return new Overview(stats, shadow(), acted(), copy(sorted, Playbook.class), state.lastRun, consolidating.get(), cfg());
         }
+    }
+
+    private Acted acted() {
+        Map<String, List<Lesson>> byTicket = state.lessons.stream().collect(Collectors.groupingBy(l -> l.ticket));
+        int fellBack = 0, judged = 0, succeeded = 0;
+        for (Map.Entry<String, Use> e : state.uses.entrySet()) {
+            if (e.getValue().fellBack()) {
+                fellBack++;
+            }
+            Lesson l = byTicket.getOrDefault(e.getKey(), List.of()).stream().filter(Lesson::counted)
+                    .max(Comparator.comparing(x -> x.resolvedAt)).orElse(null);
+            if (l != null) {
+                judged++;
+                if (l.verdict.success()) {
+                    succeeded++;
+                }
+            }
+        }
+        return new Acted(state.uses.size(), fellBack, judged, succeeded, judged == 0 ? null : round((double) succeeded / judged));
     }
 
     private Shadow shadow() {
@@ -840,6 +881,7 @@ public class ExperienceService {
         state.lessons.clear();
         state.playbooks.clear();
         state.shadow.clear();
+        state.uses.clear();
         state.nextNumber = 1;
         state.sinceConsolidation = 0;
         state.lastRun = null;
@@ -849,6 +891,25 @@ public class ExperienceService {
     private void relevel(Playbook p) {
         level(p, state.lessons, cfg(), clock.get());
         save();
+    }
+
+    /** A copy of the playbook, or null. */
+    public synchronized Playbook playbook(String id) {
+        return state.playbooks.stream().filter(p -> p.id.equals(id)).findFirst()
+                .map(p -> copy(List.of(p), Playbook.class).get(0)).orElse(null);
+    }
+
+    /** Records that a run acted on a playbook, so its outcome counts toward how well acting works. */
+    public void used(String ticket, Playbook p, Recognition.Path path, boolean fellBack, int score) {
+        synchronized (this) {
+            state.uses.remove(ticket);
+            state.uses.put(ticket, new Use(p.id, p.title, path, fellBack, score, clock.get()));
+            while (state.uses.size() > MAX_SHADOW) {
+                state.uses.remove(state.uses.keySet().iterator().next());
+            }
+            state.playbooks.stream().filter(x -> x.id.equals(p.id)).findFirst().ifPresent(x -> x.lastUsed = clock.get());
+            save();
+        }
     }
 
     private Playbook require(String id) {

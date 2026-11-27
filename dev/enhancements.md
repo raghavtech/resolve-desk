@@ -25,7 +25,9 @@ experience the way a person does, so repeat issues stop costing a full research 
   consolidation into playbooks with model-written steps; trust levels (Learning, Assisted, Reflex) with optional Reflex
   approval, off by default; unlearning on change events, repeated failures and disuse; shadow-mode recognition with
   gut-checks, recorded on every run; and a Playbooks page. See "Playbooks" in the README.
-- **Next (step 3):** Assisted mode acts: skip query rewriting and research loops when an Assisted playbook matches.
+- **Done (step 3):** an Assisted match searches without query rewriting, plans from the playbook's steps and skips
+  research loops; a plan that still scores below the automatic level falls back to research without the hint. Each
+  run counts its model calls, and the Playbooks page shows runs solved with a playbook and how they turned out.
 - **Then (step 4):** Reflex: the fast path skips search and the critic; 10% spot checks run the full pipeline in the
   background and demote playbooks that disagree.
 - **Then (step 5):** evaluation metrics (fast-path rate, model calls per ticket, wrong-recognition rate, quality

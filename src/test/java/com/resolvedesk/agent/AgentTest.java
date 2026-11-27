@@ -62,6 +62,7 @@ class AgentTest {
         volatile String triage = "{\"category\": \"IT\", \"subCategory\": \"Account access\", \"impact\": \"individual\", \"urgency\": \"high\", \"reason\": \"Locked out\"}";
         volatile boolean down;
         final List<String> prompts = new ArrayList<>();
+        final List<String> systems = new ArrayList<>();
         /** Critic replies used in turn before falling back to {@link #critic}, for research-loop tests. */
         final java.util.concurrent.ConcurrentLinkedQueue<String> criticQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
@@ -89,6 +90,7 @@ class AgentTest {
         protected String doChatJson(String model, String system, String user, int maxTokens) {
             synchronized (prompts) {
                 prompts.add(user);
+                systems.add(system);
             }
             if (down) {
                 throw new UnavailableException("down", null);
@@ -351,13 +353,101 @@ class AgentTest {
         assertThat(done.status).isEqualTo(AgentRun.Status.RESOLVED);
         assertThat(index.get(t.number()).state()).isEqualTo(Ticket.State.RESOLVED);
 
-        // Shadow mode looked for a playbook first, and the confirmed fix is now a lesson.
+        // It looked for a playbook first, found none, and the confirmed fix is now a lesson.
         assertThat(run.recognition).isNotNull();
-        assertThat(run.recognition.shadow()).isTrue();
-        assertThat(run.steps).extracting(AgentRun.Step::title).anyMatch(title -> title.contains("(shadow)"));
+        assertThat(run.recognition.path()).isEqualTo(com.resolvedesk.experience.Recognition.Path.SLOW);
+        assertThat(run.playbook).isNull();
+        assertThat(run.steps).extracting(AgentRun.Step::title).contains("Not a familiar problem");
         com.resolvedesk.experience.ExperienceService.Stats stats = experience.overview().stats();
         assertThat(stats.confirmed()).isEqualTo(1);
         assertThat(stats.byAi()).isEqualTo(1);
+    }
+
+    /** Three more lockouts fixed the same way, resolved long enough ago to have held: an Assisted playbook. */
+    private void learnTheLockoutPlaybook() {
+        Instant old = Instant.now().minus(Duration.ofDays(20));
+        for (int i = 3; i <= 5; i++) {
+            index.upsert(List.of(new Ticket("INC000000" + i, Ticket.Category.IT, Ticket.State.RESOLVED,
+                    "Account locked out after too many password attempts", "Locked out of laptop and email",
+                    "Unlocked the account and the user reset the password.", "Identity & Access", "Accounts", null, null,
+                    old.minusSeconds(3600 + i), old.plusSeconds(i), "Account access", Ticket.Priority.P3, null, null)));
+        }
+        experience.learnFromHistory();
+        experience.consolidate();
+        assertThat(experience.overview().playbooks()).anySatisfy(p ->
+                assertThat(p.level).isEqualTo(com.resolvedesk.experience.Playbook.Level.ASSISTED));
+    }
+
+    private long calls(String systemPrefix) {
+        synchronized (ollama.prompts) {
+            return ollama.systems.stream().filter(s -> s.startsWith(systemPrefix)).count();
+        }
+    }
+
+    @Test
+    void anAssistedPlaybookSkipsQueryRewritingAndResearch() {
+        AppSettings s = settings.get();
+        s.incidents.rewriteEnabled = true;
+        s.playbooks.act = false;
+        settings.update(s);
+        learnTheLockoutPlaybook();
+        ollama.plan = lockoutPlan();
+
+        // Shadow mode: recognised, but the full pipeline runs, query rewriting included.
+        Ticket first = file(MAYA, "Account locked out after too many password attempts", "Locked out of laptop and email");
+        AgentRun slow = agent.process(first.number(), "new ticket");
+        assertThat(slow.recognition.path()).isEqualTo(com.resolvedesk.experience.Recognition.Path.ASSISTED);
+        assertThat(slow.recognition.shadow()).isTrue();
+        assertThat(slow.playbook).isNull();
+        assertThat(calls("You turn service desk tickets")).isEqualTo(1);
+
+        s = settings.get();
+        s.playbooks.act = true;
+        settings.update(s);
+        Ticket second = file("E2012", "Account locked out after too many password attempts", "Locked out of laptop and email");
+        AgentRun run = agent.process(second.number(), "new ticket");
+
+        assertThat(run.recognition.shadow()).isFalse();
+        assertThat(run.playbook).isNotNull();
+        assertThat(run.playbook.fellBack()).isFalse();
+        assertThat(run.revisions).isZero();
+        assertThat(run.status).isEqualTo(AgentRun.Status.RESOLVED);
+        // No second rewrite call, and the explorer was given the playbook's steps.
+        assertThat(calls("You turn service desk tickets")).isEqualTo(1);
+        synchronized (ollama.prompts) {
+            assertThat(ollama.prompts.get(ollama.prompts.size() - 2))
+                    .contains("fixed 4 times before").contains("Unlocked the account");
+        }
+        assertThat(run.modelCalls).isLessThan(slow.modelCalls);
+        assertThat(run.steps).extracting(AgentRun.Step::title).contains("Followed the playbook");
+        assertThat(experience.overview().acted().runs()).isEqualTo(1);
+    }
+
+    @Test
+    void aPlaybookThatDoesNotFitFallsBackToResearch() {
+        learnTheLockoutPlaybook();
+        Ticket t = file(MAYA, "Account locked out after too many password attempts", "Locked out of laptop and email");
+        ollama.plan = lockoutPlan();
+        ollama.criticQueue.add("{\"score\": 2, \"issues\": [\"Doesn't fit.\"], \"gaps\": [\"lockout on a phone\"], \"searchFor\": [\"phone keeps locking account\"]}");
+
+        AgentRun run = agent.process(t.number(), "new ticket");
+
+        assertThat(run.playbook.fellBack()).isTrue();
+        assertThat(run.revisions).isEqualTo(1);
+        assertThat(run.research).singleElement().satisfies(r -> assertThat(r.queries()).containsExactly("phone keeps locking account"));
+        // The research plan is written without the playbook's hint.
+        synchronized (ollama.prompts) {
+            List<String> plans = new ArrayList<>();
+            for (int i = 0; i < ollama.prompts.size(); i++) {
+                if (ollama.systems.get(i).startsWith("You are the explorer")) {
+                    plans.add(ollama.prompts.get(i));
+                }
+            }
+            assertThat(plans).hasSize(2);
+            assertThat(plans.get(0)).contains("fixed 4 times before");
+            assertThat(plans.get(1)).doesNotContain("fixed 4 times before");
+        }
+        assertThat(experience.overview().acted().fellBack()).isEqualTo(1);
     }
 
     @Test

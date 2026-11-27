@@ -46,6 +46,12 @@ public class AgentRun {
     public record Handoff(String group, String assigneeId, String assigneeName, String reason) {}
 
     /** What retrieval found, kept small: the full result is on the ticket page's own search. */
+    /**
+     * @param fellBack the plan the playbook guided scored too low, so the run researched as usual without it
+     */
+    public record PlaybookUse(String id, String title, com.resolvedesk.experience.Recognition.Path path, boolean fellBack,
+                              String note) {}
+
     public record Sources(List<String> articles, List<String> incidents, String coveredBy, long millis) {}
 
     public String id;
@@ -68,6 +74,10 @@ public class AgentRun {
     public Handoff handoff;
     /** Whether the ticket matched a learned playbook, and the path the AI would take. */
     public com.resolvedesk.experience.Recognition recognition;
+    /** The playbook this run acted on, or null for the full pipeline. */
+    public PlaybookUse playbook;
+    /** Model calls made by this run so far, including those inside the search. */
+    public int modelCalls;
     /** True when the run asked the requester a question and waits for their reply. */
     public boolean awaitingReply;
     public String error;

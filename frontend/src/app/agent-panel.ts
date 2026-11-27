@@ -79,11 +79,13 @@ const ROLE_LABELS: Record<AgentRole, string> = {
       @if (run(); as r) {
         @if (staff() && r.recognition; as g) {
           <p class="small" style="margin: 10px 0 0">
-            <span class="tag" [class.ok]="g.path !== 'SLOW'" [class.plain]="g.path === 'SLOW'">{{ g.path === 'REFLEX' ? 'Would use Reflex' : g.path === 'ASSISTED' ? 'Would use Assisted' : 'Full pipeline' }}</span>
+            <span class="tag" [class.ok]="g.path !== 'SLOW' && !r.playbook?.fellBack" [class.warn]="r.playbook?.fellBack"
+                  [class.plain]="g.path === 'SLOW'">{{ pathLabel(r) }}</span>
             @if (g.playbookId) {
               <a routerLink="/playbooks">{{ g.playbookId }}</a> {{ g.title }} <span class="muted">({{ g.similarity }} similar)</span>
             }
-            <span class="muted">· {{ g.reason }}{{ g.shadow ? ' Shadow mode: the full pipeline ran anyway.' : '' }}</span>
+            <span class="muted">· {{ r.playbook ? r.playbook.note : g.reason }}{{ g.shadow ? ' Shadow mode: the full pipeline ran anyway.' : '' }}
+              @if (r.modelCalls) { · {{ r.modelCalls }} model {{ r.modelCalls === 1 ? 'call' : 'calls' }} }</span>
           </p>
         }
         @if (staff() && r.critique && r.plan) {
@@ -231,6 +233,13 @@ export class AgentPanel implements OnDestroy {
   done() {
     const s = this.ticket().state;
     return s === 'RESOLVED' || s === 'CLOSED';
+  }
+
+  pathLabel(r: AgentRun) {
+    const g = r.recognition!;
+    if (r.playbook) return r.playbook.fellBack ? 'Playbook didn\'t fit' : 'Used a playbook';
+    if (g.path === 'SLOW') return 'Full pipeline';
+    return g.shadow ? (g.path === 'REFLEX' ? 'Would use Reflex' : 'Would use Assisted') : 'Recognised';
   }
 
   statusLabel(s: RunStatus) {

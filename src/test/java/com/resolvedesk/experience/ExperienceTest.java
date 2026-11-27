@@ -160,7 +160,12 @@ class ExperienceTest {
         assertThat(vpn.path()).isEqualTo(Recognition.Path.REFLEX);
         assertThat(vpn.title()).isEqualTo("VPN won't connect");
         assertThat(vpn.checks()).allMatch(Recognition.Check::ok);
-        assertThat(vpn.shadow()).isTrue();
+        // Acting on playbooks is on by default; off, the same recognition is only shadow evidence.
+        assertThat(vpn.shadow()).isFalse();
+        AppSettings off = settings.get();
+        off.playbooks.act = false;
+        settings.update(off);
+        assertThat(experience.recognise(index.get("INC10")).shadow()).isTrue();
 
         Recognition mail = experience.recognise(index.get("INC11"));
         assertThat(mail.playbookId()).isNull();
