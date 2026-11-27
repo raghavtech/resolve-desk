@@ -58,6 +58,8 @@ public class KnowledgeIndex extends LuceneStore {
     static final String VALID_TO = "valid_to";
 
     private int lastNumber = -1;
+    /** Whether every stored number has been read; see nextNumber. */
+    private boolean scanned;
 
     public KnowledgeIndex(SettingsService settings, OllamaClient ollama) throws IOException {
         super(settings, ollama, "knowledge", "knowledge");
@@ -79,6 +81,7 @@ public class KnowledgeIndex extends LuceneStore {
         super.wipe();
         synchronized (this) {
             lastNumber = -1;
+            scanned = false;
         }
     }
 
@@ -97,8 +100,11 @@ public class KnowledgeIndex extends LuceneStore {
     }
 
     public synchronized String nextNumber() {
-        if (lastNumber < 0) {
-            lastNumber = 10000;
+        // A flag, not lastNumber < 0: writes note their numbers too, and an update before the first new article
+        // must not skip reading the rest.
+        if (!scanned) {
+            scanned = true;
+            lastNumber = Math.max(lastNumber, 10000);
             withSearcher(null, s -> {
                 int total = s.count(new MatchAllDocsQuery());
                 if (total > 0) {

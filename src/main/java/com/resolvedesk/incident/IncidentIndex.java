@@ -66,6 +66,11 @@ public class IncidentIndex extends LuceneStore {
     private static final tools.jackson.databind.json.JsonMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final Map<Ticket.Category, Integer> lastNumber = new EnumMap<>(Ticket.Category.class);
+    /**
+     * Whether every stored number has been read. Writes also note their numbers, so an update made before the first
+     * new ticket must not count as having seen them all: that once handed out a number already in use.
+     */
+    private boolean scanned;
 
     public IncidentIndex(SettingsService settings, OllamaClient ollama) throws IOException {
         super(settings, ollama, "incidents", "incident");
@@ -91,12 +96,14 @@ public class IncidentIndex extends LuceneStore {
         // Outside the index lock: nextNumber takes this monitor first and the lock second, so the order must match.
         synchronized (this) {
             lastNumber.clear();
+            scanned = false;
         }
     }
 
     /** Hands out the next free number for a category, like INC0010043. */
     public synchronized String nextNumber(Ticket.Category category) {
-        if (lastNumber.isEmpty()) {
+        if (!scanned) {
+            scanned = true;
             withSearcher(null, s -> {
                 var stored = s.getIndexReader().storedFields();
                 int total = s.count(new MatchAllDocsQuery());
