@@ -451,6 +451,25 @@ class AgentTest {
     }
 
     @Test
+    void anActionNoSourceBacksAndTheTicketDoesntAskForIsDropped() {
+        Ticket t = file(MAYA, "VPN won't connect from home", "The VPN app keeps spinning and the gateway is unreachable.");
+        Plan plan = Explorer.parse("""
+                {"interpretation": "VPN client", "summary": "x", "steps": [
+                  {"type": "action", "action": "unlock_account", "cites": [""]},
+                  {"type": "action", "action": "send_password_reset_link", "cites": []},
+                  {"type": "user", "text": "Install GlobalProtect.", "cites": ["%s"]}]}""".formatted(articleNumber),
+                t, List.of(articleNumber));
+        assertThat(plan.steps()).extracting(Plan.Step::type).containsExactly(Plan.Type.USER);
+
+        // The same uncited action stays when the ticket asks for it.
+        Ticket asks = file(MAYA, "Please send me a password reset link", "I forgot my password.");
+        Plan kept = Explorer.parse("""
+                {"interpretation": "Forgot", "summary": "x", "steps": [
+                  {"type": "action", "action": "send_password_reset_link", "cites": []}]}""", asks, List.of(articleNumber));
+        assertThat(kept.steps()).extracting(Plan.Step::action).containsExactly("send_password_reset_link");
+    }
+
+    @Test
     void stepsThatDidNotHelpAreAFailedLesson() {
         Ticket t = file(MAYA, "Forgot my password", "I forgot my network password.");
         ollama.plan = """

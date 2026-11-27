@@ -176,6 +176,9 @@ public class Explorer {
                     // A made-up or out-of-scope action becomes a task for a person, never something that runs.
                     steps.add(new Plan.Step(Plan.Type.AGENT, text.isEmpty() ? "Review: the plan asked for \"" + clip(asked, 60)
                             + "\", which isn't an available action." : text, null, cites));
+                } else if (cites.isEmpty() && !a.mentionedIn(t.problemText())) {
+                    // Small models copy actions from the reply template. One that no source backs and the ticket
+                    // doesn't ask for is dropped rather than left for the policy to stop. The trace keeps the raw reply.
                 } else if (seen.add(a)) {
                     steps.add(new Plan.Step(Plan.Type.ACTION, text.isEmpty() ? a.label : text, a.id, cites));
                 }
