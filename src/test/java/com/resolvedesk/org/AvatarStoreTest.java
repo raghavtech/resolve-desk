@@ -27,14 +27,24 @@ class AvatarStoreTest {
     @Test
     void aPhotoIsCroppedToASquareAndStoredAsASmallJpeg() throws Exception {
         AvatarStore store = new AvatarStore(new SettingsService(temp.toString()));
-        assertThat(store.version("E2011")).isNull();
-        String v = store.save("E2011", png(640, 400));
-        assertThat(v).isNotNull().isEqualTo(store.version("E2011"));
-        BufferedImage saved = ImageIO.read(new ByteArrayInputStream(store.read("E2011")));
+        assertThat(store.version("E9999")).isNull();
+        String v = store.save("E9999", png(640, 400));
+        assertThat(v).isNotNull().isEqualTo(store.version("E9999"));
+        BufferedImage saved = ImageIO.read(new ByteArrayInputStream(store.read("E9999")));
         assertThat(saved.getWidth()).isEqualTo(256);
         assertThat(saved.getHeight()).isEqualTo(256);
-        store.delete("E2011");
-        assertThat(store.read("E2011")).isNull();
+        store.delete("E9999");
+        assertThat(store.read("E9999")).isNull();
+    }
+
+    @Test
+    void aNewDataFolderStartsWithTheSampleOrgPhotosButADeletedOneStaysDeleted() throws Exception {
+        AvatarStore store = new AvatarStore(new SettingsService(temp.toString()));
+        BufferedImage photo = ImageIO.read(new ByteArrayInputStream(store.read("E1100")));
+        assertThat(photo.getWidth()).isEqualTo(256);
+        assertThat(store.read("AI0001")).isNull();
+        store.delete("E1100");
+        assertThat(new AvatarStore(new SettingsService(temp.toString())).read("E1100")).isNull();
     }
 
     @Test

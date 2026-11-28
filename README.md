@@ -111,7 +111,7 @@ The name and photo at the bottom of the sidebar open **My account**.
 
 ## My account and profile photos
 
-**My account** shows the employee's profile (employee ID, name, job title, department, location, email), their simulated network account, and their phone PIN for Call IT. They can upload a profile photo, shown there and in the sidebar. Only real PNG or JPEG images up to 2 MB are accepted, checked by their bytes and by decoding them; the browser crops the photo to a square first, and the server re-encodes it as a 256-pixel JPEG, which removes location and other metadata. Photos are stored in `avatars/` in the data folder. API: `POST|DELETE /api/me/avatar`, `GET /api/people/{id}/avatar`.
+**My account** shows the employee's profile (employee ID, name, job title, department, location, email), their simulated network account, and their phone PIN for Call IT. They can upload a profile photo, shown there and in the sidebar. Only real PNG or JPEG images up to 2 MB are accepted, checked by their bytes and by decoding them; the browser crops the photo to a square first, and the server re-encodes it as a 256-pixel JPEG, which removes location and other metadata. Photos are stored in `avatars/` in the data folder. A new data folder starts with photos for the sample employees, bundled in `src/main/resources/org/avatars/` (portraits from [Unsplash](https://unsplash.com), free to use under the Unsplash License); people can replace or remove theirs, and a removed photo stays removed. API: `POST|DELETE /api/me/avatar`, `GET /api/people/{id}/avatar`.
 
 ## Call IT: a call line answered by the AI
 

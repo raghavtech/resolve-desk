@@ -1,6 +1,8 @@
 package com.resolvedesk.org;
 
 import com.resolvedesk.config.SettingsService;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
 
 import javax.imageio.IIOImage;
@@ -17,6 +19,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,7 +43,23 @@ public class AvatarStore {
 
     public AvatarStore(SettingsService settings) throws IOException {
         dir = settings.dataDir().resolve("avatars");
+        boolean fresh = !Files.exists(dir);
         Files.createDirectories(dir);
+        if (fresh) {
+            seed();
+        }
+    }
+
+    /** A new data folder starts with the sample org's photos (Unsplash, free to use); after that, people manage their own. */
+    private void seed() throws IOException {
+        for (Resource r : new PathMatchingResourcePatternResolver().getResources("classpath:org/avatars/*.jpg")) {
+            String name = r.getFilename();
+            if (name != null && ID.matcher(name.substring(0, name.length() - 4)).matches()) {
+                try (InputStream in = r.getInputStream()) {
+                    Files.copy(in, dir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
     }
 
     /** Stores the photo and returns its version, which changes with every upload so browsers fetch the new one. */
