@@ -1,5 +1,7 @@
 # ResolveDesk
 
+![ResolveDesk architecture: intake, AI specialist, advanced RAG pipeline, policy gate and outcomes](docs/images/resolvedesk-architecture.png)
+
 An AI service desk for IT, HR and customer service tickets that runs entirely on your laptop. An **AI specialist** picks up each new ticket. It triages the ticket, searches knowledge articles and recently resolved incidents with an advanced RAG pipeline (query rewriting and expansion, hybrid search, reranking and recency ranking), plans a fix, and scores its own confidence. It then fixes what it safely can, such as unlocking an account, and hands the rest to the right support group with its notes.
 
 ResolveDesk also searches and answers questions across your own documents: text, Markdown, PDF, Word, HTML, RTF, ODT and PowerPoint. One jar contains the backend and the Angular UI, and the only other thing it needs is Ollama.
